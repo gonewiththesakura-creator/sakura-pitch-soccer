@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sakura Pitch: Striker League</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="viewport">
+    <div id="stage">
+      <canvas id="pitch-canvas" width="1280" height="720"></canvas>
+
+      <!-- Top Broadcast Scoreboard & Clock -->
+      <header id="broadcast-hud">
+        <div id="scoreboard" class="glass-panel">
+          <div class="team-side home">
+            <svg class="crest" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="14" fill="#e11d48" stroke="#fff1f2" stroke-width="2" />
+              <path d="M16 6 L18.5 13 L26 13 L20 17.5 L22.2 25 L16 20.5 L9.8 25 L12 17.5 L6 13 L13.5 13 Z" fill="#fff1f2" />
+            </svg>
+            <div class="team-meta">
+              <span class="team-name">SAKURA UNITED</span>
+              <span class="team-tag">SAK</span>
+            </div>
+            <span id="score-home" class="score-num">0</span>
+          </div>
+
+          <div class="clock-center">
+            <span id="half-badge">PRE-MATCH</span>
+            <span id="match-clock">02:00</span>
+            <div class="poss-strip" title="Possession">
+              <div id="poss-home-bar" style="width: 50%"></div>
+              <div id="poss-away-bar" style="width: 50%"></div>
+            </div>
+          </div>
+
+          <div class="team-side away">
+            <span id="score-away" class="score-num">0</span>
+            <div class="team-meta away">
+              <span class="team-name">COBALT ATHLETIC</span>
+              <span class="team-tag">COB</span>
+            </div>
+            <svg class="crest" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M16 3 L28 7.5 V16 C28 22.8 22.6 27.6 16 30 C9.4 27.6 4 22.8 4 16 V7.5 Z" fill="#1d4ed8" stroke="#facc15" stroke-width="2" />
+              <path d="M16 8 L20 16 L16 24 L12 16 Z" fill="#facc15" />
+            </svg>
+          </div>
+        </div>
+
+        <div id="ticker-pill">
+          <span class="live-dot"></span>
+          <span id="ticker-text">KICKOFF AT SAKURA STADIUM</span>
+        </div>
+
+        <div id="top-actions">
+          <button id="btn-mute" type="button" class="hud-btn">Sound: On</button>
+          <button id="btn-pause" type="button" class="hud-btn">Pause (P)</button>
+          <button id="btn-rematch" type="button" class="hud-btn">Rematch (R)</button>
+        </div>
+      </header>
+
+      <!-- Bottom Left Active Player & Controls Card -->
+      <aside id="player-card" class="glass-panel">
+        <div class="player-card-head">
+          <span id="hud-player-name">#10 Y. MIZUNO</span>
+          <span id="hud-player-role" class="role-pill">FWD</span>
+        </div>
+        <div class="meters-row">
+          <div class="meter-group">
+            <span class="meter-label">STAMINA</span>
+            <div class="meter-track"><div id="stamina-fill" style="width: 100%"></div></div>
+          </div>
+          <div class="meter-group">
+            <span class="meter-label">SHOT POWER</span>
+            <div class="meter-track"><div id="power-fill" style="width: 0%"></div></div>
+          </div>
+        </div>
+        <div class="micro-hints">
+          <span><b>WASD</b> Move</span>
+          <span><b>LMB / Space</b> Shoot / Tackle</span>
+          <span><b>RMB / E</b> Pass / Switch</span>
+          <span><b>F</b> Lob</span>
+          <span><b>Shift</b> Sprint</span>
+        </div>
+      </aside>
+
+      <!-- Title / Pre-Match Overlay -->
+      <section id="title-overlay" class="modal-backdrop">
+        <div class="modal-card title-card">
+          <div class="league-kicker">TWILIGHT 5V5 ARCADE-TACTICAL SOCCER</div>
+          <h1>SAKURA PITCH: STRIKER LEAGUE</h1>
+
+          <div class="matchup-banner">
+            <div class="matchup-club home">
+              <span class="club-code">SAK</span>
+              <span class="club-full">SAKURA UNITED</span>
+              <span class="club-sub">Crimson &amp; Pearl • You</span>
+            </div>
+            <div class="vs-pill">VS</div>
+            <div class="matchup-club away">
+              <span class="club-code">COB</span>
+              <span class="club-full">COBALT ATHLETIC</span>
+              <span class="club-sub">Electric Navy &amp; Gold • AI</span>
+            </div>
+          </div>
+
+          <div class="controls-grid">
+            <div class="ctrl-item"><kbd>WASD</kbd> / <kbd>Arrows</kbd><span>Dribble &amp; Position</span></div>
+            <div class="ctrl-item"><kbd>Mouse</kbd> + <kbd>Left Click</kbd><span>Hold to Charge Lofted Shot</span></div>
+            <div class="ctrl-item"><kbd>Right Click</kbd> / <kbd>E</kbd><span>Smart Pass / Auto-Switch</span></div>
+            <div class="ctrl-item"><kbd>F</kbd> / <kbd>Middle Click</kbd><span>Lobbed Through-Ball</span></div>
+            <div class="ctrl-item"><kbd>Space</kbd> / <kbd>Left Click</kbd><span>Slide Tackle (Defending)</span></div>
+            <div class="ctrl-item"><kbd>Shift</kbd> / <kbd>Q</kbd><span>Sprint (Stamina) / Switch</span></div>
+          </div>
+
+          <button id="btn-start" type="button" class="primary-cta">KICK OFF MATCH (2:00)</button>
+        </div>
+      </section>
+
+      <!-- Goal Celebration Banner -->
+      <section id="goal-overlay" class="hidden" data-team="home">
+        <div class="goal-banner">
+          <span class="goal-kicker">GOAL!</span>
+          <span id="goal-team" class="goal-team-name">SAKURA UNITED</span>
+          <span id="goal-scorer" class="goal-scorer-line">#10 Y. Mizuno • 39'</span>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-overlay" class="modal-backdrop hidden">
+        <div class="modal-card compact-card">
+          <span class="league-kicker">MATCH PAUSED</span>
+          <h2>TACTICAL TIMEOUT</h2>
+          <div class="cta-row">
+            <button id="btn-resume" type="button" class="primary-cta">RESUME MATCH</button>
+            <button id="btn-pause-rematch" type="button" class="secondary-cta">RESTART</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full-Time Summary Overlay -->
+      <section id="fulltime-overlay" class="modal-backdrop hidden">
+        <div class="modal-card fulltime-card">
+          <div id="ft-result-badge" class="result-badge" data-outcome="win">SAKURA UNITED VICTORY</div>
+          <h2>FULL TIME</h2>
+          <div class="ft-scoreline">
+            <span class="ft-club home">SAKURA UNITED</span>
+            <span class="ft-digits"><b id="ft-home-score">3</b> : <b id="ft-away-score">1</b></span>
+            <span class="ft-club away">COBALT ATHLETIC</span>
+          </div>
+
+          <div id="ft-scorers" class="scorers-strip"></div>
+          <div id="ft-stats-rows" class="stats-grid"></div>
+
+          <button id="btn-play-again" type="button" class="primary-cta">PLAY AGAIN</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

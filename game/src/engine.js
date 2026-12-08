@@ -1,0 +1,781 @@
+import { createSeededRng, FORMATIONS, GOAL, MATCH_SECONDS, PITCH, PHYSICS, TEAMS } from './constants.js';
+import { findPassTarget, updateTactics } from './tactics.js';
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function makePlayer(teamId, slot, index) {
+  const spawn = FORMATIONS[teamId][slot.role];
+  return {
+    id: `${teamId}-${slot.num}`,
+    team: teamId,
+    index,
+    num: slot.num,
+    name: slot.name,
+    role: slot.role,
+    skin: slot.skin,
+    hair: slot.hair,
+    speedMul: slot.speedMul,
+    x: spawn.x,
+    y: spawn.y,
+    vx: 0,
+    vy: 0,
+    facingX: teamId === 'home' ? 1 : -1,
+    facingY: 0,
+    stamina: 100,
+    sprinting: false,
+    stridePhase: index * 1.1,
+    tackleTimer: 0,
+    recoveryTimer: 0,
+    diveTimer: 0,
+    diveDirY: 0,
+    kickCooldown: 0,
+    aiDecisionTimer: 0.2 + index * 0.08,
+  };
+}
+
+export function createMatchState(seed = 7) {
+  const players = [
+    ...TEAMS.home.roster.map((slot, i) => makePlayer('home', slot, i)),
+    ...TEAMS.away.roster.map((slot, i) => makePlayer('away', slot, i)),
+  ];
+
+  const petals = [];
+  const rng = createSeededRng(seed);
+  for (let i = 0; i < 28; i++) {
+    petals.push({
+      x: rng() * 1280,
+      y: rng() * 720,
+      vx: 18 + rng() * 24,
+      vy: 14 + rng() * 18,
+      size: 3 + rng() * 3.5,
+      angle: rng() * Math.PI * 2,
+      spin: (rng() - 0.5) * 3,
+      alpha: 0.35 + rng() * 0.45,
+    });
+  }
+
+  return {
+    seed,
+    rng,
+    phase: 'title', // 'title' | 'kickoff' | 'playing' | 'goal' | 'restart' | 'paused' | 'fulltime'
+    prevPhase: 'playing',
+    clock: MATCH_SECONDS,
+    elapsed: 0,
+    phaseTimer: 0,
+    score: { home: 0, away: 0 },
+    controlledId: 'home-10',
+    ownerId: null,
+    passTargetId: null,
+    shotCharge: 0,
+    charging: false,
+    ticker: 'KICKOFF AT SAKURA STADIUM — PRESS PLAY TO BEGIN',
+    tickerTimer: 0,
+    lastGoal: null,
+    goalEvents: [],
+    stats: {
+      home: { possessionTicks: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0 },
+      away: { possessionTicks: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0 },
+    },
+    ball: {
+      x: PITCH.cx,
+      y: PITCH.cy,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spin: 0,
+      rotation: 0,
+      lastTouchTeam: null,
+      lastTouchId: null,
+      trail: [],
+    },
+    netRipple: { side: null, y: PITCH.cy, z: 20, intensity: 0 },
+    cameraShake: 0,
+    crowdEnergy: 0.15,
+    players,
+    particles: [],
+    skidMarks: [],
+    petals,
+    restartInfo: null,
+    events: [],
+  };
+}
+
+export function resetPositionsForKickoff(state, kickoffTeam = 'home') {
+  for (const p of state.players) {
+    const pos = FORMATIONS[p.team][p.role];
+    p.x = pos.x;
+    p.y = pos.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.facingX = p.team === 'home' ? 1 : -1;
+    p.facingY = 0;
+    p.tackleTimer = 0;
+    p.recoveryTimer = 0;
+    p.diveTimer = 0;
+    p.kickCooldown = 0;
+    p.stamina = Math.max(p.stamina, 82);
+  }
+  const striker = state.players.find((p) => p.team === kickoffTeam && p.role === 'FWD');
+  if (striker) {
+    striker.x = PITCH.cx + (kickoffTeam === 'home' ? -24 : 24);
+    striker.y = PITCH.cy;
+  }
+  state.ball.x = PITCH.cx;
+  state.ball.y = PITCH.cy;
+  state.ball.z = 0;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.vz = 0;
+  state.ball.spin = 0;
+  state.ball.trail = [];
+  state.ownerId = null;
+  state.controlledId = 'home-10';
+  state.shotCharge = 0;
+  state.charging = false;
+}
+
+export function spawnTurfBurst(state, x, y, color, count = 8, speed = 95) {
+  for (let i = 0; i < count; i++) {
+    const a = state.rng() * Math.PI * 2;
+    const s = (0.35 + state.rng() * 0.85) * speed;
+    state.particles.push({
+      x,
+      y,
+      z: 2 + state.rng() * 8,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      vz: 45 + state.rng() * 95,
+      size: 2 + state.rng() * 2.5,
+      color,
+      life: 0.45 + state.rng() * 0.45,
+      maxLife: 0.9,
+    });
+  }
+}
+
+export function spawnCelebrationConfetti(state, teamId) {
+  const colors = teamId === 'home'
+    ? ['#fb7185', '#fff1f2', '#fbbf24', '#f43f5e']
+    : ['#3b82f6', '#eff6ff', '#facc15', '#60a5fa'];
+  for (let i = 0; i < 65; i++) {
+    const x = teamId === 'home' ? PITCH.right - 20 : PITCH.left + 20;
+    const y = GOAL.top + state.rng() * (GOAL.bottom - GOAL.top);
+    const a = state.rng() * Math.PI * 2;
+    const s = 70 + state.rng() * 240;
+    state.particles.push({
+      x,
+      y,
+      z: 18 + state.rng() * 34,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      vz: 110 + state.rng() * 190,
+      size: 3.5 + state.rng() * 3.5,
+      color: colors[i % colors.length],
+      life: 1.2 + state.rng() * 1.1,
+      maxLife: 2.3,
+    });
+  }
+}
+
+function setTicker(state, text, duration = 3.2) {
+  state.ticker = text;
+  state.tickerTimer = duration;
+}
+
+export function performPass(state, passer, target, isLob = false) {
+  if (!target || state.ownerId !== passer.id) return false;
+  const leadX = target.x + target.vx * (isLob ? 0.42 : 0.25);
+  const leadY = target.y + target.vy * (isLob ? 0.42 : 0.25);
+  const dx = leadX - state.ball.x;
+  const dy = leadY - state.ball.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const speed = clamp(d * (isLob ? 1.45 : 1.75), PHYSICS.passMinSpeed, PHYSICS.passMaxSpeed);
+
+  state.ball.vx = (dx / d) * speed;
+  state.ball.vy = (dy / d) * speed;
+  state.ball.vz = isLob ? clamp(190 + d * 0.24, 195, 290) : 28;
+  state.ball.spin = ((dx / d) * passer.vy - (dy / d) * passer.vx) * 0.002;
+  state.ball.lastTouchTeam = passer.team;
+  state.ball.lastTouchId = passer.id;
+
+  state.ownerId = null;
+  passer.kickCooldown = 0.26;
+  passer.facingX = dx / d;
+  passer.facingY = dy / d;
+  state.stats[passer.team].passes += 1;
+
+  if (passer.team === 'home' && target.role !== 'GK') {
+    state.controlledId = target.id;
+  }
+
+  spawnTurfBurst(state, state.ball.x, state.ball.y, '#a7f3d0', 5, 60);
+  state.events.push({ type: isLob ? 'lob' : 'pass', team: passer.team });
+  setTicker(state, `${passer.name} ${isLob ? 'floats a through-ball to' : 'threads a crisp pass to'} ${target.name}`, 2.4);
+  return true;
+}
+
+export function performShot(state, shooter, dirX, dirY, charge) {
+  if (state.ownerId !== shooter.id) return false;
+  const len = Math.hypot(dirX, dirY) || 1;
+  const nx = dirX / len;
+  const ny = dirY / len;
+  const clampedCharge = clamp(charge, 0.12, 1);
+
+  const speed = PHYSICS.shotMinSpeed + clampedCharge * (PHYSICS.shotMaxSpeed - PHYSICS.shotMinSpeed);
+  const loft = PHYSICS.shotMinLoft + clampedCharge * (PHYSICS.shotMaxLoft - PHYSICS.shotMinLoft);
+
+  state.ball.vx = nx * speed;
+  state.ball.vy = ny * speed;
+  state.ball.vz = loft;
+  state.ball.spin = clamp((nx * shooter.vy - ny * shooter.vx) * 0.004, -1.2, 1.2);
+  state.ball.lastTouchTeam = shooter.team;
+  state.ball.lastTouchId = shooter.id;
+
+  state.ownerId = null;
+  state.shotCharge = 0;
+  state.charging = false;
+  shooter.kickCooldown = 0.34;
+  shooter.facingX = nx;
+  shooter.facingY = ny;
+
+  state.stats[shooter.team].shots += 1;
+  const targetGoalX = shooter.team === 'home' ? PITCH.right : PITCH.left;
+  if ((nx > 0 && targetGoalX === PITCH.right) || (nx < 0 && targetGoalX === PITCH.left)) {
+    const t = (targetGoalX - state.ball.x) / (state.ball.vx || 1);
+    const projectedY = state.ball.y + state.ball.vy * t;
+    if (t > 0 && projectedY >= GOAL.top - 10 && projectedY <= GOAL.bottom + 10) {
+      state.stats[shooter.team].onTarget += 1;
+    }
+  }
+
+  state.cameraShake = Math.max(state.cameraShake, 0.16 + clampedCharge * 0.25);
+  spawnTurfBurst(state, state.ball.x, state.ball.y, '#fef08a', 9, 110);
+  state.events.push({ type: 'shot', team: shooter.team, power: clampedCharge });
+  setTicker(state, `${shooter.name} unleashes a ${clampedCharge > 0.72 ? 'thunderous' : 'curling'} strike!`, 2.6);
+  return true;
+}
+
+export function performTackle(state, player) {
+  if (player.tackleTimer > 0 || player.recoveryTimer > 0 || state.ownerId === player.id) return false;
+  const dx = state.ball.x - player.x;
+  const dy = state.ball.y - player.y;
+  const d = Math.hypot(dx, dy);
+  const nx = d > 4 && d < 90 ? dx / d : player.facingX;
+  const ny = d > 4 && d < 90 ? dy / d : player.facingY;
+
+  player.facingX = nx;
+  player.facingY = ny;
+  player.vx = nx * 365;
+  player.vy = ny * 365;
+  player.tackleTimer = 0.24;
+  player.recoveryTimer = 0.48;
+  player.stamina = Math.max(0, player.stamina - 10);
+  state.skidMarks.push({ x1: player.x, y1: player.y, x2: player.x + nx * 36, y2: player.y + ny * 36, life: 4.5 });
+  spawnTurfBurst(state, player.x, player.y, '#4ade80', 7, 85);
+  state.events.push({ type: 'tackle', team: player.team });
+  return true;
+}
+
+export function switchControlledPlayer(state, preferForward = false) {
+  const candidates = state.players.filter((p) => p.team === 'home' && p.role !== 'GK');
+  if (candidates.length === 0) return;
+  candidates.sort((a, b) => {
+    const da = Math.hypot(a.x - state.ball.x, a.y - state.ball.y) - (preferForward ? a.x * 0.12 : 0);
+    const db = Math.hypot(b.x - state.ball.x, b.y - state.ball.y) - (preferForward ? b.x * 0.12 : 0);
+    return da - db;
+  });
+  const next = candidates.find((c) => c.id !== state.controlledId) ?? candidates[0];
+  state.controlledId = next.id;
+  state.shotCharge = 0;
+  state.charging = false;
+}
+
+function handleGoalScored(state, scoringTeam) {
+  state.score[scoringTeam] += 1;
+  state.phase = 'goal';
+  state.phaseTimer = 2.4;
+  state.crowdEnergy = 1.0;
+  state.cameraShake = 0.55;
+  state.ownerId = null;
+
+  const scorer =
+    state.players.find((p) => p.id === state.ball.lastTouchId && p.team === scoringTeam) ??
+    state.players.find((p) => p.team === scoringTeam && p.role === 'FWD');
+
+  const elapsedSec = Math.round(MATCH_SECONDS - state.clock);
+  state.lastGoal = {
+    team: scoringTeam,
+    scorerName: scorer?.name ?? 'Striker',
+    scorerNum: scorer?.num ?? 10,
+    minute: `${Math.max(1, Math.ceil(elapsedSec / 2))}'`,
+  };
+  state.goalEvents.push(state.lastGoal);
+  state.netRipple = {
+    side: scoringTeam === 'home' ? 'right' : 'left',
+    y: clamp(state.ball.y, GOAL.top + 8, GOAL.bottom - 8),
+    z: clamp(state.ball.z, 6, GOAL.height - 6),
+    intensity: 1.0,
+  };
+
+  spawnCelebrationConfetti(state, scoringTeam);
+  state.events.push({ type: 'goal', team: scoringTeam });
+  const teamLabel = TEAMS[scoringTeam].name;
+  setTicker(state, `GOAL! ${state.lastGoal.scorerName} (#${state.lastGoal.scorerNum}) scores for ${teamLabel}!`, 3.6);
+}
+
+function updateBallPhysics(state, dt) {
+  const b = state.ball;
+  const owner = state.players.find((p) => p.id === state.ownerId) ?? null;
+
+  if (owner) {
+    const targetX = owner.x + owner.facingX * PHYSICS.dribbleOffset;
+    const targetY = owner.y + owner.facingY * PHYSICS.dribbleOffset;
+    b.x += (targetX - b.x) * Math.min(1, dt * 24);
+    b.y += (targetY - b.y) * Math.min(1, dt * 24);
+    b.z = 0;
+    b.vx = owner.vx;
+    b.vy = owner.vy;
+    b.vz = 0;
+    b.rotation += Math.hypot(owner.vx, owner.vy) * dt * 0.09;
+    b.trail = [];
+    return;
+  }
+
+  // Magnus curve when airborne
+  if (b.z > 2 && Math.abs(b.spin) > 0.001) {
+    const curve = b.spin * PHYSICS.magnusFactor * dt * 60;
+    const nvx = b.vx - b.vy * curve;
+    const nvy = b.vy + b.vx * curve;
+    b.vx = nvx;
+    b.vy = nvy;
+  }
+
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  b.z += b.vz * dt;
+  b.vz -= PHYSICS.gravity * dt;
+
+  if (b.z <= 0) {
+    b.z = 0;
+    if (b.vz < -58) {
+      b.vz = -b.vz * PHYSICS.bounceRestitution;
+      spawnTurfBurst(state, b.x, b.y, '#86efac', 3, 45);
+    } else {
+      b.vz = 0;
+    }
+    const groundDamp = Math.pow(PHYSICS.groundFriction, dt * 60);
+    b.vx *= groundDamp;
+    b.vy *= groundDamp;
+  } else {
+    const airDamp = Math.pow(PHYSICS.airDrag, dt * 60);
+    b.vx *= airDamp;
+    b.vy *= airDamp;
+  }
+
+  const speed = Math.hypot(b.vx, b.vy);
+  b.rotation += speed * dt * 0.08;
+  if (speed > 340 || b.z > 14) {
+    b.trail.push({ x: b.x, y: b.y, z: b.z, alpha: 0.72 });
+    if (b.trail.length > 14) b.trail.shift();
+  } else if (b.trail.length > 0) {
+    b.trail.shift();
+  }
+
+  // Goalpost & crossbar collisions
+  const posts = [
+    { x: PITCH.left, y: GOAL.top },
+    { x: PITCH.left, y: GOAL.bottom },
+    { x: PITCH.right, y: GOAL.top },
+    { x: PITCH.right, y: GOAL.bottom },
+  ];
+  for (const post of posts) {
+    if (b.z <= GOAL.height + PHYSICS.ballRadius) {
+      const dx = b.x - post.x;
+      const dy = b.y - post.y;
+      const d = Math.hypot(dx, dy);
+      const minD = GOAL.postRadius + PHYSICS.ballRadius;
+      if (d < minD && d > 0.001) {
+        const nx = dx / d;
+        const ny = dy / d;
+        b.x = post.x + nx * minD;
+        b.y = post.y + ny * minD;
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {
+          b.vx -= 1.75 * vn * nx;
+          b.vy -= 1.75 * vn * ny;
+          state.cameraShake = Math.max(state.cameraShake, 0.3);
+          state.events.push({ type: 'post' });
+          setTicker(state, 'CLANG! OFF THE POST!', 2.2);
+        }
+      }
+    }
+  }
+
+  // Crossbar collision
+  if (b.y > GOAL.top && b.y < GOAL.bottom) {
+    for (const goalLineX of [PITCH.left, PITCH.right]) {
+      const dx = b.x - goalLineX;
+      const dz = b.z - GOAL.height;
+      const d = Math.hypot(dx, dz);
+      const minD = GOAL.postRadius + PHYSICS.ballRadius * 0.85;
+      if (d < minD && d > 0.001) {
+        const nx = dx / d;
+        const nz = dz / d;
+        b.x = goalLineX + nx * minD;
+        b.z = GOAL.height + nz * minD;
+        const vn = b.vx * nx + b.vz * nz;
+        if (vn < 0) {
+          b.vx -= 1.7 * vn * nx;
+          b.vz -= 1.7 * vn * nz;
+          state.cameraShake = Math.max(state.cameraShake, 0.28);
+          state.events.push({ type: 'post' });
+          setTicker(state, 'OFF THE CROSSBAR!', 2.2);
+        }
+      }
+    }
+  }
+
+  // Goal check
+  const inGoalMouthY = b.y > GOAL.top + 5 && b.y < GOAL.bottom - 5;
+  const underCrossbar = b.z < GOAL.height - 2;
+  if (inGoalMouthY && underCrossbar) {
+    if (b.x < PITCH.left - PHYSICS.ballRadius * 0.5) {
+      handleGoalScored(state, 'away');
+      return;
+    }
+    if (b.x > PITCH.right + PHYSICS.ballRadius * 0.5) {
+      handleGoalScored(state, 'home');
+      return;
+    }
+  }
+
+  // Touchlines & endlines: quick crisp restarts
+  if (b.y < PITCH.top - PHYSICS.ballRadius || b.y > PITCH.bottom + PHYSICS.ballRadius) {
+    const throwTeam = b.lastTouchTeam === 'home' ? 'away' : 'home';
+    const restartX = clamp(b.x, PITCH.left + 44, PITCH.right - 44);
+    const restartY = b.y < PITCH.top ? PITCH.top + 8 : PITCH.bottom - 8;
+    triggerQuickRestart(state, throwTeam, restartX, restartY, 'THROW-IN');
+    return;
+  }
+
+  if (b.x < PITCH.left - PHYSICS.ballRadius || b.x > PITCH.right + PHYSICS.ballRadius) {
+    const leftSide = b.x < PITCH.left;
+    const defendingTeam = leftSide ? 'home' : 'away';
+    const attackingTeam = leftSide ? 'away' : 'home';
+    if (b.lastTouchTeam === defendingTeam) {
+      const cornerX = leftSide ? PITCH.left + 12 : PITCH.right - 12;
+      const cornerY = b.y < PITCH.cy ? PITCH.top + 14 : PITCH.bottom - 14;
+      triggerQuickRestart(state, attackingTeam, cornerX, cornerY, 'CORNER KICK');
+    } else {
+      const gkX = leftSide ? PITCH.left + 46 : PITCH.right - 46;
+      triggerQuickRestart(state, defendingTeam, gkX, PITCH.cy, 'GOAL KICK');
+    }
+  }
+}
+
+function triggerQuickRestart(state, teamId, x, y, label) {
+  state.phase = 'restart';
+  state.phaseTimer = 0.58;
+  state.ownerId = null;
+  state.ball.x = x;
+  state.ball.y = y;
+  state.ball.z = 0;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.vz = 0;
+  state.ball.trail = [];
+
+  const taker = state.players
+    .filter((p) => p.team === teamId && (label === 'GOAL KICK' ? p.role === 'GK' : p.role !== 'GK'))
+    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+
+  if (taker) {
+    taker.x = clamp(x + (teamId === 'home' ? -10 : 10), PITCH.left + 14, PITCH.right - 14);
+    taker.y = clamp(y, PITCH.top + 14, PITCH.bottom - 14);
+    taker.vx = 0;
+    taker.vy = 0;
+    if (teamId === 'home' && taker.role !== 'GK') {
+      state.controlledId = taker.id;
+    }
+    state.restartInfo = { teamId, takerId: taker.id, label };
+  }
+  state.events.push({ type: 'whistle' });
+  setTicker(state, `${label} — ${TEAMS[teamId].short}`, 1.8);
+}
+
+function resolvePlayerCollisionsAndControl(state, dt) {
+  const b = state.ball;
+  const players = state.players;
+
+  // Player-to-player soft separation
+  for (let i = 0; i < players.length; i++) {
+    for (let j = i + 1; j < players.length; j++) {
+      const a = players[i];
+      const c = players[j];
+      const dx = c.x - a.x;
+      const dy = c.y - a.y;
+      const d = Math.hypot(dx, dy);
+      const minD = PHYSICS.playerRadius * 2;
+      if (d < minD && d > 0.001) {
+        const push = (minD - d) * 0.5;
+        const nx = dx / d;
+        const ny = dy / d;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        c.x += nx * push;
+        c.y += ny * push;
+      }
+    }
+  }
+
+  // Ball possession, GK saves, and tackle steals
+  const currentOwner = players.find((p) => p.id === state.ownerId) ?? null;
+
+  for (const p of players) {
+    if (p.kickCooldown > 0) continue;
+    const d = Math.hypot(b.x - p.x, b.y - p.y);
+
+    // Goalkeeper airborne or high-speed parry/save
+    if (p.role === 'GK' && b.z < GOAL.height + 6 && d < PHYSICS.controlRadius + (p.diveTimer > 0 ? 11 : 3)) {
+      const speed = Math.hypot(b.vx, b.vy);
+      if (!currentOwner && speed > 360 && b.lastTouchTeam && b.lastTouchTeam !== p.team) {
+        state.stats[p.team].saves += 1;
+        state.ownerId = p.id;
+        b.lastTouchTeam = p.team;
+        b.lastTouchId = p.id;
+        b.vx = 0;
+        b.vy = 0;
+        b.vz = 0;
+        b.z = 0;
+        p.aiDecisionTimer = 0.45;
+        state.crowdEnergy = Math.max(state.crowdEnergy, 0.55);
+        state.events.push({ type: 'save', team: p.team });
+        setTicker(state, `GREAT SAVE by ${p.name}!`, 2.4);
+        return;
+      }
+    }
+
+    if (b.z > PHYSICS.controlMaxZ) continue;
+
+    // Tackle steal against opponent ball carrier
+    if (currentOwner && currentOwner.team !== p.team && p.tackleTimer > 0 && d < PHYSICS.tackleReach) {
+      state.ownerId = p.id;
+      currentOwner.recoveryTimer = 0.55;
+      currentOwner.kickCooldown = 0.45;
+      b.lastTouchTeam = p.team;
+      b.lastTouchId = p.id;
+      state.stats[p.team].tackles += 1;
+      if (p.team === 'home') state.controlledId = p.id;
+      spawnTurfBurst(state, b.x, b.y, '#bbf7d0', 8, 95);
+      state.events.push({ type: 'steal', team: p.team });
+      setTicker(state, `Clean tackle by ${p.name}!`, 2.0);
+      return;
+    }
+
+    // Claiming loose ball
+    if (!currentOwner && d < PHYSICS.controlRadius) {
+      state.ownerId = p.id;
+      b.lastTouchTeam = p.team;
+      b.lastTouchId = p.id;
+      p.aiDecisionTimer = 0.24;
+      if (p.team === 'home' && p.role !== 'GK') {
+        state.controlledId = p.id;
+      }
+      return;
+    }
+  }
+}
+
+export function stepMatch(state, input, dt) {
+  state.events = [];
+  const clampedDt = Math.min(dt, 0.033);
+
+  // Ambient drifting sakura petals always animate gently
+  for (const petal of state.petals) {
+    petal.x += petal.vx * clampedDt;
+    petal.y += petal.vy * clampedDt;
+    petal.angle += petal.spin * clampedDt;
+    if (petal.x > 1300) petal.x = -20;
+    if (petal.y > 740) petal.y = -20;
+  }
+
+  // Particles & skid marks
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.x += pt.vx * clampedDt;
+    pt.y += pt.vy * clampedDt;
+    pt.z = Math.max(0, pt.z + pt.vz * clampedDt);
+    pt.vz -= 340 * clampedDt;
+    pt.life -= clampedDt;
+    if (pt.life <= 0) state.particles.splice(i, 1);
+  }
+  for (let i = state.skidMarks.length - 1; i >= 0; i--) {
+    state.skidMarks[i].life -= clampedDt;
+    if (state.skidMarks[i].life <= 0) state.skidMarks.splice(i, 1);
+  }
+
+  state.cameraShake = Math.max(0, state.cameraShake - clampedDt * 1.8);
+  state.netRipple.intensity = Math.max(0, state.netRipple.intensity - clampedDt * 1.3);
+  state.crowdEnergy = Math.max(0.14, state.crowdEnergy - clampedDt * 0.28);
+  if (state.tickerTimer > 0) state.tickerTimer = Math.max(0, state.tickerTimer - clampedDt);
+
+  if (state.phase === 'title' || state.phase === 'paused' || state.phase === 'fulltime') {
+    return;
+  }
+
+  if (state.phase === 'kickoff') {
+    state.phaseTimer -= clampedDt;
+    if (state.phaseTimer <= 0) {
+      state.phase = 'playing';
+      state.events.push({ type: 'whistle' });
+      setTicker(state, 'MATCH UNDERWAY!', 2.2);
+    }
+    return;
+  }
+
+  if (state.phase === 'goal') {
+    // Allow ball to settle inside net while players celebrate
+    state.ball.x = clamp(state.ball.x + state.ball.vx * clampedDt * 0.25, PITCH.left - GOAL.depth + 8, PITCH.right + GOAL.depth - 8);
+    state.ball.y = clamp(state.ball.y + state.ball.vy * clampedDt * 0.25, GOAL.top + 8, GOAL.bottom - 8);
+    state.ball.vx *= 0.86;
+    state.ball.vy *= 0.86;
+    state.phaseTimer -= clampedDt;
+    if (state.phaseTimer <= 0) {
+      const concededTeam = state.lastGoal?.team === 'home' ? 'away' : 'home';
+      resetPositionsForKickoff(state, concededTeam);
+      state.phase = 'playing';
+      state.events.push({ type: 'whistle' });
+      setTicker(state, `${TEAMS[concededTeam].short} restarts play from the center spot`, 2.4);
+    }
+    return;
+  }
+
+  if (state.phase === 'restart') {
+    state.phaseTimer -= clampedDt;
+    if (state.phaseTimer <= 0) {
+      state.phase = 'playing';
+      if (state.restartInfo) {
+        state.ownerId = state.restartInfo.takerId;
+        state.ball.lastTouchTeam = state.restartInfo.teamId;
+        state.ball.lastTouchId = state.restartInfo.takerId;
+      }
+      state.restartInfo = null;
+    }
+    return;
+  }
+
+  // Playing phase
+  state.elapsed += clampedDt;
+  state.clock = Math.max(0, state.clock - clampedDt);
+  if (state.clock <= 0) {
+    state.phase = 'fulltime';
+    state.events.push({ type: 'fulltime' });
+    setTicker(state, 'FULL TIME! WHAT A CLASH AT SAKURA STADIUM!', 4.0);
+    return;
+  }
+
+  // Controlled player handling
+  const active = state.players.find((p) => p.id === state.controlledId);
+  if (active) {
+    const moveLen = Math.hypot(input.moveX, input.moveY);
+    if (active.tackleTimer <= 0 && active.recoveryTimer <= 0) {
+      if (moveLen > 0.05) {
+        const nx = input.moveX / moveLen;
+        const ny = input.moveY / moveLen;
+        const canSprint = input.sprint && active.stamina > 6;
+        const topSpeed = (canSprint ? PHYSICS.sprintSpeed : active.stamina < 18 ? PHYSICS.lowStaminaSpeed : PHYSICS.baseSpeed) * active.speedMul;
+        active.vx += (nx * topSpeed - active.vx) * Math.min(1, clampedDt * 14);
+        active.vy += (ny * topSpeed - active.vy) * Math.min(1, clampedDt * 14);
+        active.sprinting = canSprint;
+        active.facingX = nx;
+        active.facingY = ny;
+      } else {
+        active.vx *= Math.pow(0.8, clampedDt * 60);
+        active.vy *= Math.pow(0.8, clampedDt * 60);
+        active.sprinting = false;
+      }
+    }
+
+    const aimDx = input.aimWorldX - active.x;
+    const aimDy = input.aimWorldY - active.y;
+    const aimDist = Math.hypot(aimDx, aimDy);
+    const aimX = input.hasPointerAim && aimDist > 8 ? aimDx / aimDist : active.facingX;
+    const aimY = input.hasPointerAim && aimDist > 8 ? aimDy / aimDist : active.facingY;
+
+    if (state.ownerId === active.id) {
+      state.passTargetId = findPassTarget(state, active, aimX, aimY)?.id ?? null;
+
+      if (input.shootHeld) {
+        state.charging = true;
+        state.shotCharge = clamp(state.shotCharge + clampedDt * 1.55, 0.1, 1.0);
+      } else if (state.charging) {
+        performShot(state, active, aimX, aimY, state.shotCharge);
+      }
+
+      if (input.passPressed) {
+        const target = state.players.find((p) => p.id === state.passTargetId) ?? findPassTarget(state, active, aimX, aimY);
+        if (target) performPass(state, active, target, false);
+      } else if (input.lobPressed) {
+        const target = findPassTarget(state, active, aimX, aimY);
+        if (target) performPass(state, active, target, true);
+      }
+    } else {
+      state.passTargetId = null;
+      state.charging = false;
+      state.shotCharge = 0;
+
+      if (input.switchPressed || input.passPressed) {
+        switchControlledPlayer(state, false);
+      } else if (input.shootJustPressed || input.tacklePressed) {
+        performTackle(state, active);
+      }
+    }
+  }
+
+  const actions = {
+    pass: (passer, target, isLob) => performPass(state, passer, target, isLob),
+    shoot: (shooter, dx, dy, charge) => performShot(state, shooter, dx, dy, charge),
+    tackle: (player) => performTackle(state, player),
+  };
+  updateTactics(state, actions, clampedDt);
+
+  // Integrate players & stamina
+  for (const p of state.players) {
+    if (p.tackleTimer > 0) p.tackleTimer = Math.max(0, p.tackleTimer - clampedDt);
+    if (p.recoveryTimer > 0) {
+      p.recoveryTimer = Math.max(0, p.recoveryTimer - clampedDt);
+      p.vx *= Math.pow(0.88, clampedDt * 60);
+      p.vy *= Math.pow(0.88, clampedDt * 60);
+    }
+    if (p.kickCooldown > 0) p.kickCooldown = Math.max(0, p.kickCooldown - clampedDt);
+
+    p.x = clamp(p.x + p.vx * clampedDt, PITCH.left - 18, PITCH.right + 18);
+    p.y = clamp(p.y + p.vy * clampedDt, PITCH.top - 14, PITCH.bottom + 14);
+
+    const spd = Math.hypot(p.vx, p.vy);
+    if (spd > 15) {
+      p.stridePhase += spd * clampedDt * 0.065;
+    }
+
+    if (p.sprinting && spd > 90) {
+      p.stamina = clamp(p.stamina - PHYSICS.staminaDrain * clampedDt, 0, 100);
+    } else if (spd > 20) {
+      p.stamina = clamp(p.stamina + PHYSICS.staminaRegenMove * clampedDt, 0, 100);
+    } else {
+      p.stamina = clamp(p.stamina + PHYSICS.staminaRegenIdle * clampedDt, 0, 100);
+    }
+  }
+
+  updateBallPhysics(state, clampedDt);
+  if (state.phase === 'playing') {
+    resolvePlayerCollisionsAndControl(state, clampedDt);
+    const holder = state.players.find((p) => p.id === state.ownerId);
+    const possTeam = holder?.team ?? state.ball.lastTouchTeam;
+    if (possTeam === 'home' || possTeam === 'away') {
+      state.stats[possTeam].possessionTicks += 1;
+    }
+  }
+}
