@@ -43,7 +43,7 @@ export const PHYSICS = {
   baseSpeed: 196,
   sprintSpeed: 268,
   lowStaminaSpeed: 162,
-  gkSpeed: 188,
+  gkSpeed: 190,
   staminaDrain: 27,
   staminaRegenMove: 14,
   staminaRegenIdle: 24,
@@ -51,67 +51,23 @@ export const PHYSICS = {
   passMaxSpeed: 620,
   shotMinSpeed: 540,
   shotMaxSpeed: 930,
-  shotMinLoft: 80,
-  shotMaxLoft: 300,
+  shotMinLoft: 85,
+  shotMaxLoft: 305,
 };
 
+export const GOLD_ZONE = {
+  min: 0.72,
+  max: 0.90,
+};
+
+export const DIFFICULTY_LEVELS = {
+  club: { id: 'club', label: 'Club', aiSpeedMul: 0.92, gkDiveMul: 0.88, shootDelay: 0.36 },
+  pro: { id: 'pro', label: 'Pro', aiSpeedMul: 1.0, gkDiveMul: 1.0, shootDelay: 0.22 },
+  legend: { id: 'legend', label: 'Legend', aiSpeedMul: 1.08, gkDiveMul: 1.14, shootDelay: 0.10 },
+};
+
+export const MATCH_DURATIONS = [120, 180, 300];
 export const MATCH_SECONDS = 120;
-
-export const TEAMS = {
-  home: {
-    id: 'home',
-    name: 'SAKURA UNITED',
-    short: 'SAK',
-    primary: '#e11d48',
-    secondary: '#fff1f2',
-    trim: '#fbbf24',
-    gkPrimary: '#0f766e',
-    gkSecondary: '#5eead4',
-    attackDir: 1,
-    roster: [
-      { num: 1, name: 'R. Takahashi', role: 'GK', skin: '#f3c6a5', hair: '#1e1b2e', speedMul: 0.96 },
-      { num: 4, name: 'K. Hayashi', role: 'DEF', skin: '#eab692', hair: '#27272a', speedMul: 0.98 },
-      { num: 8, name: 'H. Sato', role: 'MID', skin: '#f5cfa8', hair: '#18181b', speedMul: 1.02 },
-      { num: 10, name: 'Y. Mizuno', role: 'FWD', skin: '#f1c29b', hair: '#3b1d2a', speedMul: 1.05 },
-      { num: 11, name: 'T. Aoki', role: 'WNG', skin: '#e8b38c', hair: '#292524', speedMul: 1.06 },
-    ],
-  },
-  away: {
-    id: 'away',
-    name: 'COBALT ATHLETIC',
-    short: 'COB',
-    primary: '#1d4ed8',
-    secondary: '#eff6ff',
-    trim: '#facc15',
-    gkPrimary: '#b45309',
-    gkSecondary: '#fde68a',
-    attackDir: -1,
-    roster: [
-      { num: 1, name: 'M. Vance', role: 'GK', skin: '#e5b28a', hair: '#451a03', speedMul: 0.96 },
-      { num: 5, name: 'D. Kovacs', role: 'DEF', skin: '#f2c8a7', hair: '#78350f', speedMul: 0.98 },
-      { num: 6, name: 'L. Moreau', role: 'MID', skin: '#d89b72', hair: '#1c1917', speedMul: 1.01 },
-      { num: 9, name: 'S. Ortega', role: 'FWD', skin: '#c9885b', hair: '#09090b', speedMul: 1.04 },
-      { num: 7, name: 'E. Sterling', role: 'WNG', skin: '#8d5524', hair: '#18181b', speedMul: 1.05 },
-    ],
-  },
-};
-
-export const FORMATIONS = {
-  home: {
-    GK: { x: PITCH.left + 32, y: PITCH.cy },
-    DEF: { x: PITCH.left + 230, y: PITCH.cy + 14 },
-    MID: { x: PITCH.cx - 125, y: PITCH.cy - 102 },
-    WNG: { x: PITCH.cx - 48, y: PITCH.cy + 132 },
-    FWD: { x: PITCH.cx - 56, y: PITCH.cy - 12 },
-  },
-  away: {
-    GK: { x: PITCH.right - 32, y: PITCH.cy },
-    DEF: { x: PITCH.right - 230, y: PITCH.cy - 14 },
-    MID: { x: PITCH.cx + 125, y: PITCH.cy + 102 },
-    WNG: { x: PITCH.cx + 48, y: PITCH.cy - 132 },
-    FWD: { x: PITCH.cx + 56, y: PITCH.cy + 12 },
-  },
-};
 
 export function createSeededRng(seed = 1) {
   let state = (seed >>> 0) || 1;

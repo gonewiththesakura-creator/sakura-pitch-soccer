@@ -1,4 +1,5 @@
-import { FORMATIONS, GOAL, PITCH, PHYSICS } from './constants.js';
+import { DIFFICULTY_LEVELS, GOAL, PITCH, PHYSICS } from './constants.js';
+import { STANCES, getFormationCoords } from './formations.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -25,9 +26,9 @@ export function findPassTarget(state, passer, aimX, aimY) {
     const d = Math.hypot(dx, dy);
     if (d < 16) continue;
     const dot = (dx / d) * dirX + (dy / d) * dirY;
-    const roleBonus = mate.role === 'GK' ? -0.38 : 0.12;
-    const distScore = 1 - clamp(d / 680, 0, 1) * 0.45;
-    const score = dot * 1.45 + distScore + roleBonus;
+    const roleBonus = mate.role === 'GK' ? -0.38 : 0.14;
+    const distScore = 1 - clamp(d / 680, 0, 1) * 0.42;
+    const score = dot * 1.48 + distScore + roleBonus;
     if (score > bestScore) {
       bestScore = score;
       best = mate;
@@ -37,91 +38,93 @@ export function findPassTarget(state, passer, aimX, aimY) {
 }
 
 /**
- * Computes formation anchor and dynamic target position for an AI teammate or opponent.
+ * Computes formation-aware & stance-aware target coordinates for an AI player.
  */
-function computeOutfieldTarget(state, player, isAttacking, isPresser, ballOwner) {
+function computeOutfieldTarget(state, player, isAttacking, isPresser, ballOwner, diff) {
   const dir = player.team === 'home' ? 1 : -1;
-  const anchor = FORMATIONS[player.team][player.role];
+  const formationId = state.formations[player.team];
+  const anchor = getFormationCoords(formationId, player.team)[player.role];
+  const stanceId = player.team === 'home'
+    ? state.stance
+    : (state.score.away < state.score.home && state.clock < 45 ? 'high_press' : 'balanced');
+  const stance = STANCES[stanceId] ?? STANCES.balanced;
+
   const ball = state.ball;
   const ballProgress = clamp((ball.x - PITCH.cx) / (PITCH.width * 0.5), -1, 1) * dir;
 
   if (isPresser && (!ballOwner || ballOwner.team !== player.team)) {
-    // Angle slightly goal-side of the ball to cut passing lanes before lunging
     const goalX = dir === 1 ? PITCH.left + 20 : PITCH.right - 20;
     const toGoalX = goalX - ball.x;
     const toGoalY = PITCH.cy - ball.y;
     const gLen = Math.hypot(toGoalX, toGoalY) || 1;
-    const interceptX = ball.x + ball.vx * 0.18 + (toGoalX / gLen) * 14;
-    const interceptY = ball.y + ball.vy * 0.18 + (toGoalY / gLen) * 14;
-    return {
-      x: clamp(interceptX, PITCH.left + 24, PITCH.right - 24),
-      y: clamp(interceptY, PITCH.top + 20, PITCH.bottom - 20),
-      sprint: dist(player.x, player.y, ball.x, ball.y) > 48 && player.stamina > 28,
-    };
+    const distToBall = dist(player.x, player.y, ball.x, ball.y);
+    if (distToBall < stance.pressRadius || !ballOwner) {
+      return {
+        x: clamp(ball.x + ball.vx * 0.18 + (toGoalX / gLen) * 14, PITCH.left + 24, PITCH.right - 24),
+        y: clamp(ball.y + ball.vy * 0.18 + (toGoalY / gLen) * 14, PITCH.top + 20, PITCH.bottom - 20),
+        sprint: distToBall > 46 && player.stamina > 26,
+      };
+    }
   }
 
-  let targetX = anchor.x + ballProgress * 185 * dir;
+  let targetX = anchor.x + ballProgress * 175 * dir + stance.linePush * dir;
   let targetY = anchor.y + (ball.y - PITCH.cy) * 0.34;
 
   if (isAttacking) {
     if (player.role === 'FWD') {
       targetX += dir * 135;
-      targetY = PITCH.cy + (ball.y > PITCH.cy ? -74 : 74);
+      targetY = PITCH.cy + (ball.y > PITCH.cy ? -72 : 72);
     } else if (player.role === 'WNG') {
-      targetX += dir * 115;
-      targetY = anchor.y < PITCH.cy ? PITCH.top + 86 : PITCH.bottom - 86;
+      targetX += dir * 112;
+      targetY = anchor.y < PITCH.cy ? PITCH.top + 82 : PITCH.bottom - 82;
     } else if (player.role === 'MID') {
-      targetX += dir * 70;
-      targetY = clamp(ball.y + (ball.y > PITCH.cy ? -115 : 115), PITCH.top + 65, PITCH.bottom - 65);
+      targetX += dir * 72;
+      targetY = clamp(ball.y + (ball.y > PITCH.cy ? -112 : 112), PITCH.top + 62, PITCH.bottom - 62);
     } else if (player.role === 'DEF') {
-      targetX = clamp(ball.x - dir * 180, PITCH.left + 120, PITCH.right - 120);
+      targetX = clamp(ball.x - dir * 175, PITCH.left + 115, PITCH.right - 115);
       targetY = PITCH.cy + (ball.y - PITCH.cy) * 0.45;
     }
   } else {
-    // Compact defensive block shifted toward own goal
-    targetX -= dir * 72;
+    targetX -= dir * 68;
     if (player.role === 'DEF') {
       targetX = clamp(
-        (dir === 1 ? PITCH.left + 135 : PITCH.right - 135) + (ball.x - PITCH.cx) * 0.28,
-        PITCH.left + 90,
-        PITCH.right - 90,
+        (dir === 1 ? PITCH.left + 132 : PITCH.right - 132) + (ball.x - PITCH.cx) * 0.28,
+        PITCH.left + 88,
+        PITCH.right - 88,
       );
-      targetY = clamp(PITCH.cy + (ball.y - PITCH.cy) * 0.5, PITCH.top + 95, PITCH.bottom - 95);
-    } else if (player.role === 'MID') {
-      targetX = clamp(ball.x - dir * 110, PITCH.left + 130, PITCH.right - 130);
+      targetY = clamp(PITCH.cy + (ball.y - PITCH.cy) * 0.5, PITCH.top + 92, PITCH.bottom - 92);
     }
   }
 
   return {
-    x: clamp(targetX, PITCH.left + 30, PITCH.right - 30),
-    y: clamp(targetY, PITCH.top + 28, PITCH.bottom - 28),
-    sprint: isAttacking && player.role === 'FWD' && player.stamina > 55,
+    x: clamp(targetX, PITCH.left + 28, PITCH.right - 28),
+    y: clamp(targetY, PITCH.top + 26, PITCH.bottom - 26),
+    sprint: isAttacking && player.role === 'FWD' && player.stamina > 52 && diff.aiSpeedMul >= 1,
   };
 }
 
 /**
  * Goalkeeper positioning, angle narrowing, and diving reactions.
  */
-function updateGoalkeeper(state, gk, dt) {
+function updateGoalkeeper(state, gk, dt, diff) {
   const isHome = gk.team === 'home';
   const goalX = isHome ? PITCH.left + 20 : PITCH.right - 20;
   const ball = state.ball;
   const distToBall = dist(gk.x, gk.y, ball.x, ball.y);
 
-  // Dive when an opposing shot speeds toward the goal mouth
   const shotIncoming =
-    (isHome && ball.vx < -280 && ball.x < PITCH.left + 320) ||
-    (!isHome && ball.vx > 280 && ball.x > PITCH.right - 320);
+    (isHome && ball.vx < -270 && ball.x < PITCH.left + 335) ||
+    (!isHome && ball.vx > 270 && ball.x > PITCH.right - 335);
 
   if (shotIncoming && gk.diveTimer <= 0 && gk.recoveryTimer <= 0) {
     const timeToGoal = Math.abs((goalX - ball.x) / (ball.vx || 1));
     const projectedY = clamp(ball.y + ball.vy * timeToGoal, GOAL.top - 18, GOAL.bottom + 18);
-    if (Math.abs(projectedY - gk.y) > 16) {
-      gk.diveTimer = 0.34;
+    if (Math.abs(projectedY - gk.y) > 14) {
+      gk.diveTimer = 0.35;
       gk.recoveryTimer = 0.72;
       gk.diveDirY = Math.sign(projectedY - gk.y);
-      gk.vx = (isHome ? 1 : -1) * 32;
-      gk.vy = gk.diveDirY * 265;
+      gk.vx = (isHome ? 1 : -1) * 30;
+      gk.vy = gk.diveDirY * 268 * diff.gkDiveMul;
     }
   }
 
@@ -130,19 +133,13 @@ function updateGoalkeeper(state, gk, dt) {
     return;
   }
 
-  // Sweeper rush if loose ball sits unchallenged inside the 6-yard box
   const inBoxDanger =
     ((isHome && ball.x < PITCH.left + 118) || (!isHome && ball.x > PITCH.right - 118)) &&
     Math.abs(ball.y - PITCH.cy) < 115 &&
-    !state.players.some((p) => p.id !== gk.id && p.hasBall);
+    !state.ownerId;
 
   let targetX = goalX + (isHome ? 12 : -12);
-  let targetY = clamp(
-    PITCH.cy + ((ball.y - PITCH.cy) * 0.42),
-    GOAL.top + 14,
-    GOAL.bottom - 14,
-  );
-
+  let targetY = clamp(PITCH.cy + (ball.y - PITCH.cy) * 0.42, GOAL.top + 14, GOAL.bottom - 14);
   if (inBoxDanger && distToBall < 145) {
     targetX = ball.x;
     targetY = ball.y;
@@ -151,7 +148,7 @@ function updateGoalkeeper(state, gk, dt) {
   const dx = targetX - gk.x;
   const dy = targetY - gk.y;
   const d = Math.hypot(dx, dy);
-  const maxSpd = PHYSICS.gkSpeed;
+  const maxSpd = PHYSICS.gkSpeed * diff.gkDiveMul;
   if (d > 3) {
     const spd = Math.min(maxSpd, d * 6.5);
     gk.vx = (dx / d) * spd;
@@ -171,8 +168,8 @@ function updateGoalkeeper(state, gk, dt) {
 export function updateTactics(state, actions, dt) {
   const ball = state.ball;
   const ballOwner = state.players.find((p) => p.id === state.ownerId) ?? null;
+  const diff = DIFFICULTY_LEVELS[state.difficulty] ?? DIFFICULTY_LEVELS.pro;
 
-  // Determine nearest presser per team (excluding GK unless ball is in box)
   const pressers = new Set();
   for (const teamId of ['home', 'away']) {
     let closest = null;
@@ -192,9 +189,8 @@ export function updateTactics(state, actions, dt) {
     if (player.id === state.controlledId) continue;
 
     if (player.role === 'GK') {
-      updateGoalkeeper(state, player, dt);
+      updateGoalkeeper(state, player, dt, diff);
       if (player.id === state.ownerId && player.aiDecisionTimer <= 0) {
-        // Goalkeeper distributes ball quickly to open midfielder/winger
         const target = findPassTarget(state, player, player.team === 'home' ? 1 : -1, (state.rng() - 0.5) * 0.8);
         if (target) {
           actions.pass(player, target, false);
@@ -204,7 +200,6 @@ export function updateTactics(state, actions, dt) {
       continue;
     }
 
-    // AI player currently holding the ball
     if (player.id === state.ownerId) {
       const dir = player.team === 'home' ? 1 : -1;
       const goalX = dir === 1 ? PITCH.right : PITCH.left;
@@ -220,24 +215,23 @@ export function updateTactics(state, actions, dt) {
 
       player.aiDecisionTimer -= dt;
 
-      if (goalDist < 265 && player.aiDecisionTimer <= 0) {
-        const aimAngle = Math.atan2(goalY - player.y, goalX - player.x) + (state.rng() - 0.5) * 0.16;
-        const charge = clamp(0.55 + state.rng() * 0.4, 0.4, 0.95);
+      if (goalDist < 268 && player.aiDecisionTimer <= 0) {
+        const aimAngle = Math.atan2(goalY - player.y, goalX - player.x) + (state.rng() - 0.5) * 0.14;
+        const charge = clamp(0.58 + state.rng() * 0.34, 0.45, 0.95);
         actions.shoot(player, Math.cos(aimAngle), Math.sin(aimAngle), charge);
-        player.aiDecisionTimer = 0.7;
+        player.aiDecisionTimer = 0.55 + diff.shootDelay;
         continue;
       }
 
-      if (nearestDef.d < 64 && player.aiDecisionTimer <= 0) {
+      if (nearestDef.d < 66 && player.aiDecisionTimer <= 0) {
         const aheadTarget = findPassTarget(state, player, dir, (goalY - player.y) * 0.004);
         if (aheadTarget && (aheadTarget.x - player.x) * dir > -35) {
-          actions.pass(player, aheadTarget, dist(player.x, player.y, aheadTarget.x, aheadTarget.y) > 260);
-          player.aiDecisionTimer = 0.6;
+          actions.pass(player, aheadTarget, dist(player.x, player.y, aheadTarget.x, aheadTarget.y) > 250);
+          player.aiDecisionTimer = 0.5 + diff.shootDelay;
           continue;
         }
       }
 
-      // Dribble toward open space & opponent goal
       let moveX = goalX - player.x;
       let moveY = goalY - player.y;
       if (nearestDef.o && nearestDef.d < 110) {
@@ -245,7 +239,8 @@ export function updateTactics(state, actions, dt) {
         moveY += (player.y - nearestDef.o.y) * 1.4;
       }
       const len = Math.hypot(moveX, moveY) || 1;
-      const speed = PHYSICS.baseSpeed * player.speedMul * (player.stamina > 35 ? 1.12 : 0.94);
+      const teamMul = player.team === 'away' ? diff.aiSpeedMul : 1.0;
+      const speed = PHYSICS.baseSpeed * player.speedMul * teamMul * (player.stamina > 35 ? 1.12 : 0.94);
       player.vx = (moveX / len) * speed;
       player.vy = (moveY / len) * speed;
       player.sprinting = player.stamina > 45;
@@ -254,15 +249,13 @@ export function updateTactics(state, actions, dt) {
       continue;
     }
 
-    // Off-ball AI movement
     const teamHasBall = ballOwner?.team === player.team || (state.ball.lastTouchTeam === player.team && !ballOwner);
     const isPresser = pressers.has(player.id);
-    const target = computeOutfieldTarget(state, player, teamHasBall, isPresser, ballOwner);
+    const target = computeOutfieldTarget(state, player, teamHasBall, isPresser, ballOwner, diff);
 
-    // Trigger AI tackle when close to opposing ball carrier
     if (isPresser && ballOwner && ballOwner.team !== player.team) {
       const d = dist(player.x, player.y, ball.x, ball.y);
-      if (d < 34 && player.tackleTimer <= 0 && player.recoveryTimer <= 0 && state.rng() < 0.08) {
+      if (d < 34 && player.tackleTimer <= 0 && player.recoveryTimer <= 0 && state.rng() < 0.08 * diff.aiSpeedMul) {
         actions.tackle(player);
         continue;
       }
@@ -271,8 +264,9 @@ export function updateTactics(state, actions, dt) {
     const dx = target.x - player.x;
     const dy = target.y - player.y;
     const d = Math.hypot(dx, dy);
+    const teamMul = player.team === 'away' ? diff.aiSpeedMul : 1.0;
     if (d > 6) {
-      const topSpeed = (target.sprint ? PHYSICS.sprintSpeed : PHYSICS.baseSpeed) * player.speedMul;
+      const topSpeed = (target.sprint ? PHYSICS.sprintSpeed : PHYSICS.baseSpeed) * player.speedMul * teamMul;
       const desiredSpd = Math.min(topSpeed, d * 5.2);
       const tx = (dx / d) * desiredSpd;
       const ty = (dy / d) * desiredSpd;

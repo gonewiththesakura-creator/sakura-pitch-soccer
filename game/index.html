@@ -11,17 +11,19 @@
     <div id="stage">
       <canvas id="pitch-canvas" width="1280" height="720"></canvas>
 
-      <!-- Top Broadcast Scoreboard & Clock -->
+      <!-- Top Broadcast HUD -->
       <header id="broadcast-hud">
+        <button id="tactic-pill" type="button" class="glass-panel tactic-btn" title="Press T to cycle pressing stance">
+          <span class="tactic-dot"></span>
+          <span id="tactic-label">1-2-1 DIAMOND · BALANCED</span>
+        </button>
+
         <div id="scoreboard" class="glass-panel">
           <div class="team-side home">
-            <svg class="crest" viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="14" fill="#e11d48" stroke="#fff1f2" stroke-width="2" />
-              <path d="M16 6 L18.5 13 L26 13 L20 17.5 L22.2 25 L16 20.5 L9.8 25 L12 17.5 L6 13 L13.5 13 Z" fill="#fff1f2" />
-            </svg>
+            <div id="crest-home" class="crest"></div>
             <div class="team-meta">
-              <span class="team-name">SAKURA UNITED</span>
-              <span class="team-tag">SAK</span>
+              <span id="name-home" class="team-name">SAKURA UNITED</span>
+              <span id="tag-home" class="team-tag">SAK</span>
             </div>
             <span id="score-home" class="score-num">0</span>
           </div>
@@ -38,13 +40,10 @@
           <div class="team-side away">
             <span id="score-away" class="score-num">0</span>
             <div class="team-meta away">
-              <span class="team-name">COBALT ATHLETIC</span>
-              <span class="team-tag">COB</span>
+              <span id="name-away" class="team-name">COBALT ATHLETIC</span>
+              <span id="tag-away" class="team-tag">COB</span>
             </div>
-            <svg class="crest" viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M16 3 L28 7.5 V16 C28 22.8 22.6 27.6 16 30 C9.4 27.6 4 22.8 4 16 V7.5 Z" fill="#1d4ed8" stroke="#facc15" stroke-width="2" />
-              <path d="M16 8 L20 16 L16 24 L12 16 Z" fill="#facc15" />
-            </svg>
+            <div id="crest-away" class="crest"></div>
           </div>
         </div>
 
@@ -60,6 +59,14 @@
         </div>
       </header>
 
+      <!-- Penalty Shootout Tracker -->
+      <div id="shootout-pill" class="glass-panel hidden">
+        <span class="so-title">PENALTY SHOOTOUT</span>
+        <div id="so-dots-home" class="so-dots"></div>
+        <span id="so-score" class="so-score">0 - 0</span>
+        <div id="so-dots-away" class="so-dots"></div>
+      </div>
+
       <!-- Bottom Left Active Player & Controls Card -->
       <aside id="player-card" class="glass-panel">
         <div class="player-card-head">
@@ -72,20 +79,24 @@
             <div class="meter-track"><div id="stamina-fill" style="width: 100%"></div></div>
           </div>
           <div class="meter-group">
-            <span class="meter-label">SHOT POWER</span>
-            <div class="meter-track"><div id="power-fill" style="width: 0%"></div></div>
+            <span class="meter-label">SHOT POWER (GOLD ZONE)</span>
+            <div class="meter-track power-track">
+              <div class="gold-zone-band"></div>
+              <div id="power-fill" style="width: 0%"></div>
+            </div>
           </div>
         </div>
         <div class="micro-hints">
           <span><b>WASD</b> Move</span>
-          <span><b>LMB / Space</b> Shoot / Tackle</span>
-          <span><b>RMB / E</b> Pass / Switch</span>
+          <span><b>LMB/Space</b> Shoot</span>
+          <span><b>RMB/E</b> Pass</span>
           <span><b>F</b> Lob</span>
+          <span><b>T</b> Press</span>
           <span><b>Shift</b> Sprint</span>
         </div>
       </aside>
 
-      <!-- Title / Pre-Match Overlay -->
+      <!-- Title & Pre-Match Setup Overlay -->
       <section id="title-overlay" class="modal-backdrop">
         <div class="modal-card title-card">
           <div class="league-kicker">TWILIGHT 5V5 ARCADE-TACTICAL SOCCER</div>
@@ -93,28 +104,63 @@
 
           <div class="matchup-banner">
             <div class="matchup-club home">
-              <span class="club-code">SAK</span>
-              <span class="club-full">SAKURA UNITED</span>
-              <span class="club-sub">Crimson &amp; Pearl • You</span>
+              <div class="club-select-head">
+                <button id="btn-prev-home" type="button" class="cycle-btn" aria-label="Previous home club">&lsaquo;</button>
+                <div id="setup-crest-home" class="setup-crest"></div>
+                <button id="btn-next-home" type="button" class="cycle-btn" aria-label="Next home club">&rsaquo;</button>
+              </div>
+              <span id="setup-name-home" class="club-full">SAKURA UNITED</span>
+              <span id="setup-style-home" class="club-sub">High-Tempo Possession • You</span>
             </div>
+
             <div class="vs-pill">VS</div>
+
             <div class="matchup-club away">
-              <span class="club-code">COB</span>
-              <span class="club-full">COBALT ATHLETIC</span>
-              <span class="club-sub">Electric Navy &amp; Gold • AI</span>
+              <div class="club-select-head">
+                <button id="btn-prev-away" type="button" class="cycle-btn" aria-label="Previous away club">&lsaquo;</button>
+                <div id="setup-crest-away" class="setup-crest"></div>
+                <button id="btn-next-away" type="button" class="cycle-btn" aria-label="Next away club">&rsaquo;</button>
+              </div>
+              <span id="setup-name-away" class="club-full">COBALT ATHLETIC</span>
+              <span id="setup-style-away" class="club-sub">Direct Counter • AI</span>
+            </div>
+          </div>
+
+          <div class="setup-options">
+            <div class="option-row">
+              <span class="opt-label">FORMATION</span>
+              <div id="formation-pills" class="pill-group"></div>
+            </div>
+            <div class="option-split">
+              <div class="option-row">
+                <span class="opt-label">MATCH LENGTH</span>
+                <div id="duration-pills" class="pill-group">
+                  <button type="button" class="opt-pill active" data-dur="120">2:00</button>
+                  <button type="button" class="opt-pill" data-dur="180">3:00</button>
+                  <button type="button" class="opt-pill" data-dur="300">5:00</button>
+                </div>
+              </div>
+              <div class="option-row">
+                <span class="opt-label">DIFFICULTY</span>
+                <div id="difficulty-pills" class="pill-group">
+                  <button type="button" class="opt-pill" data-diff="club">Club</button>
+                  <button type="button" class="opt-pill active" data-diff="pro">Pro</button>
+                  <button type="button" class="opt-pill" data-diff="legend">Legend</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="controls-grid">
             <div class="ctrl-item"><kbd>WASD</kbd> / <kbd>Arrows</kbd><span>Dribble &amp; Position</span></div>
-            <div class="ctrl-item"><kbd>Mouse</kbd> + <kbd>Left Click</kbd><span>Hold to Charge Lofted Shot</span></div>
-            <div class="ctrl-item"><kbd>Right Click</kbd> / <kbd>E</kbd><span>Smart Pass / Auto-Switch</span></div>
+            <div class="ctrl-item"><kbd>Mouse</kbd> + <kbd>Left Click</kbd><span>Gold-Zone Lofted Shot</span></div>
+            <div class="ctrl-item"><kbd>Right Click</kbd> / <kbd>E</kbd><span>Smart Pass / Switch</span></div>
             <div class="ctrl-item"><kbd>F</kbd> / <kbd>Middle Click</kbd><span>Lobbed Through-Ball</span></div>
-            <div class="ctrl-item"><kbd>Space</kbd> / <kbd>Left Click</kbd><span>Slide Tackle (Defending)</span></div>
-            <div class="ctrl-item"><kbd>Shift</kbd> / <kbd>Q</kbd><span>Sprint (Stamina) / Switch</span></div>
+            <div class="ctrl-item"><kbd>Space</kbd> / <kbd>T</kbd><span>Slide Tackle / Pressing Stance</span></div>
+            <div class="ctrl-item"><kbd>Shift</kbd> / <kbd>Q</kbd><span>Sprint (Stamina) / Cycle Defender</span></div>
           </div>
 
-          <button id="btn-start" type="button" class="primary-cta">KICK OFF MATCH (2:00)</button>
+          <button id="btn-start" type="button" class="primary-cta">KICK OFF MATCH</button>
         </div>
       </section>
 
@@ -124,6 +170,7 @@
           <span class="goal-kicker">GOAL!</span>
           <span id="goal-team" class="goal-team-name">SAKURA UNITED</span>
           <span id="goal-scorer" class="goal-scorer-line">#10 Y. Mizuno • 39'</span>
+          <span id="goal-tag" class="goal-tag-line">TOP-CORNER VOLLEY • 108 KM/H</span>
         </div>
       </section>
 
@@ -145,15 +192,24 @@
           <div id="ft-result-badge" class="result-badge" data-outcome="win">SAKURA UNITED VICTORY</div>
           <h2>FULL TIME</h2>
           <div class="ft-scoreline">
-            <span class="ft-club home">SAKURA UNITED</span>
+            <span id="ft-home-name" class="ft-club home">SAKURA UNITED</span>
             <span class="ft-digits"><b id="ft-home-score">3</b> : <b id="ft-away-score">1</b></span>
-            <span class="ft-club away">COBALT ATHLETIC</span>
+            <span id="ft-away-name" class="ft-club away">COBALT ATHLETIC</span>
+          </div>
+
+          <div id="ft-motm" class="motm-banner">
+            <span class="motm-tag">MAN OF THE MATCH</span>
+            <span id="ft-motm-name" class="motm-player">#10 Y. MIZUNO (SAKURA UNITED)</span>
+            <span id="ft-motm-rating" class="motm-rating">9.4</span>
           </div>
 
           <div id="ft-scorers" class="scorers-strip"></div>
           <div id="ft-stats-rows" class="stats-grid"></div>
 
-          <button id="btn-play-again" type="button" class="primary-cta">PLAY AGAIN</button>
+          <div class="cta-row">
+            <button id="btn-play-again" type="button" class="primary-cta">PLAY AGAIN</button>
+            <button id="btn-change-club" type="button" class="secondary-cta">CHANGE CLUB</button>
+          </div>
         </div>
       </section>
     </div>

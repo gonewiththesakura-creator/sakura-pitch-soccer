@@ -12,6 +12,7 @@ export class InputController {
     this.eJustPressed = false;
     this.fJustPressed = false;
     this.qJustPressed = false;
+    this.tJustPressed = false;
     this.spaceJustPressed = false;
     this.aimWorldX = CANVAS_W * 0.5;
     this.aimWorldY = CANVAS_H * 0.5;
@@ -30,6 +31,7 @@ export class InputController {
         if (code === 'KeyE') this.eJustPressed = true;
         if (code === 'KeyF') this.fJustPressed = true;
         if (code === 'KeyQ') this.qJustPressed = true;
+        if (code === 'KeyT') this.tJustPressed = true;
         if (code === 'Space') this.spaceJustPressed = true;
         if (code === 'KeyP' || code === 'Escape') this.callbacks.onPauseToggle?.();
         if (code === 'KeyR') this.callbacks.onRematch?.();
@@ -97,6 +99,7 @@ export class InputController {
       passPressed: this.rightJustPressed || this.eJustPressed,
       lobPressed: this.fJustPressed || this.middleJustPressed,
       switchPressed: this.qJustPressed,
+      stancePressed: this.tJustPressed,
       tacklePressed: this.leftJustPressed || this.spaceJustPressed,
       aimWorldX: this.aimWorldX,
       aimWorldY: this.aimWorldY,
@@ -109,6 +112,7 @@ export class InputController {
     this.eJustPressed = false;
     this.fJustPressed = false;
     this.qJustPressed = false;
+    this.tJustPressed = false;
     this.spaceJustPressed = false;
 
     return frame;
