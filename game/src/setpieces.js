@@ -45,11 +45,15 @@ export function triggerSetPiece(state, teamId, x, y, label, isCardedFoul = false
   state.events.push({ type: 'whistle' });
   const shortName = state.clubs[teamId].short;
   if (isCardedFoul && offPlayer) {
-    state.ticker = `YELLOW CARD (${offPlayer.name}) • ${label} TO ${shortName}`;
+    state.ticker = `YELLOW CARD FOR ${offPlayer.name.toUpperCase()} — ${label} TO ${shortName}!`;
+  } else if (label === 'CORNER KICK') {
+    state.ticker = `CORNER KICK TO ${shortName} — ATTACKERS CROWD THE BOX!`;
+  } else if (label === 'GOAL KICK') {
+    state.ticker = `GOAL KICK — ${shortName} RESETTING FROM THE SIX-YARD BOX`;
   } else {
-    state.ticker = `${label} — ${shortName}`;
+    state.ticker = `QUICK THROW-IN TO ${shortName} ON THE TOUCHLINE`;
   }
-  state.tickerTimer = 2.4;
+  state.tickerTimer = 2.6;
 }
 
 /**
@@ -123,8 +127,8 @@ export function maybeAwardStoppageTime(state) {
   state.stoppageAdded = true;
   state.inStoppage = true;
   state.clock = 15;
-  state.ticker = '+0:15 STOPPAGE TIME — FINAL PUSH!';
-  state.tickerTimer = 3.5;
+  state.ticker = '+0:15 STOPPAGE TIME — EVERYTHING ON THE LINE!';
+  state.tickerTimer = 3.6;
   state.events.push({ type: 'whistle' });
   return true;
 }

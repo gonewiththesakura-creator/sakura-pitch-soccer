@@ -1,9 +1,11 @@
 import { CANVAS_H, CANVAS_W } from './constants.js';
+import { unprojectScreen } from './effects.js';
 
 export class InputController {
   constructor(canvas, callbacks) {
     this.canvas = canvas;
     this.callbacks = callbacks;
+    this.camera = { x: 0, zoom: 1 };
     this.keys = new Set();
     this.mouseDownLeft = false;
     this.leftJustPressed = false;
@@ -53,8 +55,11 @@ export class InputController {
     this.canvas.addEventListener('mousemove', (e) => {
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      this.aimWorldX = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-      this.aimWorldY = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+      const sx = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
+      const sy = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+      const world = unprojectScreen(sx, sy, this.camera);
+      this.aimWorldX = world.x;
+      this.aimWorldY = world.y;
       this.hasPointerAim = true;
     });
 

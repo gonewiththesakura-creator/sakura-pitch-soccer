@@ -1,6 +1,6 @@
 [
   { "name": "1-cover-match.jpg", "query": "?shot=cover&seed=7" },
-  { "name": "2-title-tactics.jpg", "query": "?shot=title&seed=7" },
-  { "name": "3-goal-celebration.jpg", "query": "?shot=goal&seed=7" },
+  { "name": "2-gameplay-rain.jpg", "query": "?shot=gameplay&seed=7" },
+  { "name": "3-setpiece-drama.jpg", "query": "?shot=setpiece&seed=7" },
   { "name": "4-fulltime-summary.jpg", "query": "?shot=fulltime&seed=7" }
 ]

@@ -13,10 +13,13 @@
 
       <!-- Top Broadcast HUD -->
       <header id="broadcast-hud">
-        <button id="tactic-pill" type="button" class="glass-panel tactic-btn" title="Press T to cycle pressing stance">
-          <span class="tactic-dot"></span>
-          <span id="tactic-label">1-2-1 DIAMOND · BALANCED</span>
-        </button>
+        <div class="top-left-stack">
+          <button id="tactic-pill" type="button" class="glass-panel tactic-btn" title="Press T to cycle pressing stance">
+            <span class="tactic-dot"></span>
+            <span id="tactic-label">1-2-1 DIAMOND · BALANCED</span>
+          </button>
+          <span id="cup-round-pill" class="glass-panel cup-pill hidden">STRIKER CUP · QUARTER-FINAL</span>
+        </div>
 
         <div id="scoreboard" class="glass-panel">
           <div class="team-side home">
@@ -35,6 +38,7 @@
               <div id="poss-home-bar" style="width: 50%"></div>
               <div id="poss-away-bar" style="width: 50%"></div>
             </div>
+            <div id="momentum-sparkbar" class="momentum-sparkbar" title="Attacking Momentum"></div>
           </div>
 
           <div class="team-side away">
@@ -45,11 +49,6 @@
             </div>
             <div id="crest-away" class="crest"></div>
           </div>
-        </div>
-
-        <div id="ticker-pill">
-          <span class="live-dot"></span>
-          <span id="ticker-text">KICKOFF AT SAKURA STADIUM</span>
         </div>
 
         <div id="top-actions">
@@ -96,10 +95,17 @@
         </div>
       </aside>
 
+      <!-- Bottom-Center Live Broadcast Commentary Ticker -->
+      <div id="ticker-pill" class="glass-panel">
+        <span class="live-dot"></span>
+        <span class="comm-badge">LIVE</span>
+        <span id="ticker-text">KICKOFF AT SAKURA STADIUM</span>
+      </div>
+
       <!-- Title & Pre-Match Setup Overlay -->
       <section id="title-overlay" class="modal-backdrop">
         <div class="modal-card title-card">
-          <div class="league-kicker">TWILIGHT 5V5 ARCADE-TACTICAL SOCCER</div>
+          <div class="league-kicker">BROADCAST 2.5D 5V5 ARCADE-TACTICAL SOCCER</div>
           <h1>SAKURA PITCH: STRIKER LEAGUE</h1>
 
           <div class="matchup-banner">
@@ -127,6 +133,23 @@
           </div>
 
           <div class="setup-options">
+            <div class="option-split">
+              <div class="option-row">
+                <span class="opt-label">MODE</span>
+                <div id="mode-pills" class="pill-group">
+                  <button type="button" class="opt-pill active" data-mode="quick">Quick Match</button>
+                  <button type="button" class="opt-pill" data-mode="cup">3-Round Striker Cup</button>
+                </div>
+              </div>
+              <div class="option-row">
+                <span class="opt-label">ATMOSPHERE</span>
+                <div id="atmosphere-pills" class="pill-group">
+                  <button type="button" class="opt-pill active" data-atmo="twilight">Twilight</button>
+                  <button type="button" class="opt-pill" data-atmo="rain">Monsoon Rain</button>
+                  <button type="button" class="opt-pill" data-atmo="sunset">Golden Sunset</button>
+                </div>
+              </div>
+            </div>
             <div class="option-row">
               <span class="opt-label">FORMATION</span>
               <div id="formation-pills" class="pill-group"></div>
@@ -190,12 +213,14 @@
       <section id="fulltime-overlay" class="modal-backdrop hidden">
         <div class="modal-card fulltime-card">
           <div id="ft-result-badge" class="result-badge" data-outcome="win">SAKURA UNITED VICTORY</div>
-          <h2>FULL TIME</h2>
+          <h2 id="ft-heading">FULL TIME</h2>
           <div class="ft-scoreline">
             <span id="ft-home-name" class="ft-club home">SAKURA UNITED</span>
             <span class="ft-digits"><b id="ft-home-score">3</b> : <b id="ft-away-score">1</b></span>
             <span id="ft-away-name" class="ft-club away">COBALT ATHLETIC</span>
           </div>
+
+          <div id="ft-cup-bracket" class="cup-bracket hidden"></div>
 
           <div id="ft-motm" class="motm-banner">
             <span class="motm-tag">MAN OF THE MATCH</span>
@@ -207,6 +232,7 @@
           <div id="ft-stats-rows" class="stats-grid"></div>
 
           <div class="cta-row">
+            <button id="btn-next-round" type="button" class="primary-cta hidden">NEXT CUP MATCH</button>
             <button id="btn-play-again" type="button" class="primary-cta">PLAY AGAIN</button>
             <button id="btn-change-club" type="button" class="secondary-cta">CHANGE CLUB</button>
           </div>

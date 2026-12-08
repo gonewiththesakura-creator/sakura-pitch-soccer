@@ -1,10 +1,13 @@
 import { CANVAS_H, CANVAS_W, GOAL, GOLD_ZONE, PITCH, PHYSICS } from './constants.js';
+import { ATMOSPHERES } from './formations.js';
 import {
   drawFloodlightCones,
   drawFourSidedStands,
   drawPassArcsAndShotRibbon,
+  drawRainOverlay,
   drawReplayPictureInPicture,
   drawRipplingGoalBack,
+  projectPoint,
 } from './effects.js';
 
 export class StadiumRenderer {
@@ -17,6 +20,7 @@ export class StadiumRenderer {
   render(state, input, dt) {
     this.time += dt;
     const ctx = this.ctx;
+    const atmo = ATMOSPHERES[state.atmosphere] ?? ATMOSPHERES.twilight;
     ctx.save();
 
     if (state.cameraShake > 0.005) {
@@ -27,8 +31,9 @@ export class StadiumRenderer {
       );
     }
 
-    this._drawStadiumBackdrop(ctx, state);
-    this._drawPitchTurf(ctx);
+    this._drawStadiumBackdrop(ctx, state, atmo);
+    this._drawPitchTurf(ctx, state, atmo);
+    this._drawTouchlineLedBoards(ctx, state, atmo, 'near');
     this._drawPitchMarkings(ctx, state);
     this._drawSkidMarks(ctx, state);
     drawRipplingGoalBack(ctx, state);
@@ -46,111 +51,217 @@ export class StadiumRenderer {
       if (item.kind === 'player') {
         this._drawPlayer(ctx, state, item.data);
       } else {
-        this._drawBall(ctx, item.data);
+        this._drawBall(ctx, state, item.data);
       }
     }
 
-    this._drawGoalFramesAndFrontNet(ctx);
+    this._drawGoalFramesAndFrontNet(ctx, state);
     this._drawParticles(ctx, state);
+    drawRainOverlay(ctx, state);
     this._drawSakuraPetals(ctx, state);
-    drawFloodlightCones(ctx);
+    drawFloodlightCones(ctx, atmo);
     drawReplayPictureInPicture(ctx, state);
     this._drawMinimap(ctx, state);
 
     ctx.restore();
   }
 
-  _drawStadiumBackdrop(ctx, state) {
+  _drawStadiumBackdrop(ctx, state, atmo) {
     const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    bg.addColorStop(0, '#070b16');
-    bg.addColorStop(0.5, '#0f172a');
-    bg.addColorStop(1, '#080c17');
+    bg.addColorStop(0, atmo.skyTop);
+    bg.addColorStop(0.5, atmo.skyMid);
+    bg.addColorStop(1, atmo.skyBottom);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     drawFourSidedStands(ctx, state, this.time);
+    this._drawTouchlineLedBoards(ctx, state, atmo, 'far');
+  }
 
+  _drawTouchlineLedBoards(ctx, state, atmo, edge) {
+    const cam = state.camera;
     const boards = [
       { label: `${state.clubs.home.short} ARENA`, color: state.clubs.home.primary },
-      { label: 'STRIKER LEAGUE', color: state.clubs.away.primary },
-      { label: 'KINETIC TURF', color: '#047857' },
-      { label: 'NOCTURNE CUP', color: '#b45309' },
+      { label: 'STRIKER CUP', color: state.clubs.away.primary },
+      { label: atmo.short, color: '#047857' },
+      { label: 'NOCTURNE LIVE', color: '#b45309' },
     ];
-    const boardW = (PITCH.width - 20) / boards.length;
-    ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+    const segW = PITCH.width / boards.length;
+    const wy = edge === 'far' ? PITCH.top - 10 : PITCH.bottom + 15;
+    ctx.font = '800 8.5px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     for (let i = 0; i < boards.length; i++) {
-      const bx = PITCH.left + 10 + i * boardW;
-      for (const by of [PITCH.top - 15, PITCH.bottom + 7]) {
-        ctx.fillStyle = '#0b1120';
-        ctx.fillRect(bx + 2, by, boardW - 4, 10);
-        ctx.fillStyle = boards[i].color;
-        ctx.fillRect(bx + 2, by, 5, 10);
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
-        ctx.fillText(boards[i].label, bx + boardW * 0.5, by + 5.5);
-      }
+      const wx0 = PITCH.left + i * segW + 4;
+      const wx1 = PITCH.left + (i + 1) * segW - 4;
+      const a = projectPoint(wx0, wy, 7, cam);
+      const b = projectPoint(wx1, wy, 7, cam);
+      const c = projectPoint(wx1, wy, 0, cam);
+      const d = projectPoint(wx0, wy, 0, cam);
+
+      ctx.fillStyle = '#090e1c';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = boards[i].color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
+      ctx.fillText(boards[i].label, (a.x + c.x) * 0.5, (a.y + c.y) * 0.5 + 0.5);
     }
   }
 
-  _drawPitchTurf(ctx) {
-    ctx.fillStyle = '#14452b';
-    ctx.fillRect(PITCH.left - 34, PITCH.top - 5, PITCH.width + 68, PITCH.height + 10);
+  _drawPitchTurf(ctx, state, atmo) {
+    const cam = state.camera;
+    const apTL = projectPoint(PITCH.left - 34, PITCH.top - 6, 0, cam);
+    const apTR = projectPoint(PITCH.right + 34, PITCH.top - 6, 0, cam);
+    const apBR = projectPoint(PITCH.right + 34, PITCH.bottom + 6, 0, cam);
+    const apBL = projectPoint(PITCH.left - 34, PITCH.bottom + 6, 0, cam);
 
+    ctx.fillStyle = atmo.apron;
+    ctx.beginPath();
+    ctx.moveTo(apTL.x, apTL.y);
+    ctx.lineTo(apTR.x, apTR.y);
+    ctx.lineTo(apBR.x, apBR.y);
+    ctx.lineTo(apBL.x, apBL.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Converging perspective mowed grass stripes
     const stripes = 12;
     const stripeW = PITCH.width / stripes;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#1b643b' : '#217345';
-      ctx.fillRect(PITCH.left + i * stripeW, PITCH.top, stripeW + 0.5, PITCH.height);
+      const x0 = PITCH.left + i * stripeW;
+      const x1 = x0 + stripeW + 0.6;
+      const tl = projectPoint(x0, PITCH.top, 0, cam);
+      const tr = projectPoint(x1, PITCH.top, 0, cam);
+      const br = projectPoint(x1, PITCH.bottom, 0, cam);
+      const bl = projectPoint(x0, PITCH.bottom, 0, cam);
+
+      ctx.fillStyle = i % 2 === 0 ? atmo.turfA : atmo.turfB;
+      ctx.beginPath();
+      ctx.moveTo(tl.x, tl.y);
+      ctx.lineTo(tr.x, tr.y);
+      ctx.lineTo(br.x, br.y);
+      ctx.lineTo(bl.x, bl.y);
+      ctx.closePath();
+      ctx.fill();
     }
 
-    const sheen = ctx.createRadialGradient(PITCH.cx, PITCH.cy, 60, PITCH.cx, PITCH.cy, 580);
-    sheen.addColorStop(0, 'rgba(134, 239, 172, 0.11)');
-    sheen.addColorStop(1, 'rgba(2, 6, 23, 0.24)');
+    // Center pitch sheen (extra wet specular reflection in rain)
+    const center = projectPoint(PITCH.cx, PITCH.cy, 0, cam);
+    const sheen = ctx.createRadialGradient(center.x, center.y, 40, center.x, center.y, 540);
+    sheen.addColorStop(0, atmo.rain ? 'rgba(186, 230, 253, 0.16)' : 'rgba(134, 239, 172, 0.11)');
+    sheen.addColorStop(1, 'rgba(2, 6, 23, 0.25)');
     ctx.fillStyle = sheen;
-    ctx.fillRect(PITCH.left, PITCH.top, PITCH.width, PITCH.height);
+    ctx.beginPath();
+    ctx.moveTo(apTL.x, apTL.y);
+    ctx.lineTo(apTR.x, apTR.y);
+    ctx.lineTo(apBR.x, apBR.y);
+    ctx.lineTo(apBL.x, apBL.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  _strokeWorldPoly(ctx, pts, cam, close = false) {
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = projectPoint(pts[i].x, pts[i].y, pts[i].z ?? 0, cam);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    if (close) ctx.closePath();
+    ctx.stroke();
+  }
+
+  _drawProjectedArc(ctx, cx, cy, r, a0, a1, cam, segments = 24) {
+    ctx.beginPath();
+    for (let i = 0; i <= segments; i++) {
+      const a = a0 + ((a1 - a0) * i) / segments;
+      const p = projectPoint(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0, cam);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
   }
 
   _drawPitchMarkings(ctx, state) {
+    const cam = state.camera;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(PITCH.left, PITCH.top, PITCH.width, PITCH.height);
+    ctx.lineWidth = 2.1;
 
-    ctx.beginPath();
-    ctx.moveTo(PITCH.cx, PITCH.top);
-    ctx.lineTo(PITCH.cx, PITCH.bottom);
-    ctx.stroke();
+    // Outer boundary
+    this._strokeWorldPoly(
+      ctx,
+      [
+        { x: PITCH.left, y: PITCH.top },
+        { x: PITCH.right, y: PITCH.top },
+        { x: PITCH.right, y: PITCH.bottom },
+        { x: PITCH.left, y: PITCH.bottom },
+      ],
+      cam,
+      true,
+    );
 
-    ctx.beginPath();
-    ctx.arc(PITCH.cx, PITCH.cy, PITCH.centerRadius, 0, Math.PI * 2);
-    ctx.stroke();
+    // Halfway line & perspective center circle
+    this._strokeWorldPoly(ctx, [{ x: PITCH.cx, y: PITCH.top }, { x: PITCH.cx, y: PITCH.bottom }], cam);
+    this._drawProjectedArc(ctx, PITCH.cx, PITCH.cy, PITCH.centerRadius, 0, Math.PI * 2, cam, 36);
 
+    const cSpot = projectPoint(PITCH.cx, PITCH.cy, 0, cam);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(PITCH.cx, PITCH.cy, 4, 0, Math.PI * 2);
+    ctx.ellipse(cSpot.x, cSpot.y, 4 * cSpot.scale, 3.2 * cSpot.scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     for (const side of [-1, 1]) {
       const lineX = side === -1 ? PITCH.left : PITCH.right;
       const dir = -side;
-      const penX = side === -1 ? lineX : lineX - PITCH.penaltyDepth;
-      ctx.strokeRect(penX, PITCH.cy - PITCH.penaltyHalfW, PITCH.penaltyDepth, PITCH.penaltyHalfW * 2);
 
-      const gX = side === -1 ? lineX : lineX - PITCH.goalAreaDepth;
-      ctx.strokeRect(gX, PITCH.cy - PITCH.goalAreaHalfW, PITCH.goalAreaDepth, PITCH.goalAreaHalfW * 2);
+      const penInnerX = lineX + dir * PITCH.penaltyDepth;
+      this._strokeWorldPoly(
+        ctx,
+        [
+          { x: lineX, y: PITCH.cy - PITCH.penaltyHalfW },
+          { x: penInnerX, y: PITCH.cy - PITCH.penaltyHalfW },
+          { x: penInnerX, y: PITCH.cy + PITCH.penaltyHalfW },
+          { x: lineX, y: PITCH.cy + PITCH.penaltyHalfW },
+        ],
+        cam,
+      );
+
+      const gInnerX = lineX + dir * PITCH.goalAreaDepth;
+      this._strokeWorldPoly(
+        ctx,
+        [
+          { x: lineX, y: PITCH.cy - PITCH.goalAreaHalfW },
+          { x: gInnerX, y: PITCH.cy - PITCH.goalAreaHalfW },
+          { x: gInnerX, y: PITCH.cy + PITCH.goalAreaHalfW },
+          { x: lineX, y: PITCH.cy + PITCH.goalAreaHalfW },
+        ],
+        cam,
+      );
 
       const spotX = lineX + dir * PITCH.penaltySpotOffset;
+      const sp = projectPoint(spotX, PITCH.cy, 0, cam);
       ctx.beginPath();
-      ctx.arc(spotX, PITCH.cy, 3.2, 0, Math.PI * 2);
+      ctx.ellipse(sp.x, sp.y, 3.2 * sp.scale, 2.6 * sp.scale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.beginPath();
-      if (side === -1) ctx.arc(spotX, PITCH.cy, 58, -0.76, 0.76);
-      else ctx.arc(spotX, PITCH.cy, 58, Math.PI - 0.76, Math.PI + 0.76);
-      ctx.stroke();
+      if (side === -1) this._drawProjectedArc(ctx, spotX, PITCH.cy, 58, -0.76, 0.76, cam, 18);
+      else this._drawProjectedArc(ctx, spotX, PITCH.cy, 58, Math.PI - 0.76, Math.PI + 0.76, cam, 18);
     }
 
+    // Corner arcs & waving 3D corner flags
     const corners = [
       { x: PITCH.left, y: PITCH.top, a0: 0, a1: Math.PI * 0.5, fx: 1 },
       { x: PITCH.right, y: PITCH.top, a0: Math.PI * 0.5, a1: Math.PI, fx: -1 },
@@ -159,34 +270,36 @@ export class StadiumRenderer {
     ];
     for (const c of corners) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, PITCH.cornerRadius, c.a0, c.a1);
-      ctx.stroke();
+      ctx.lineWidth = 2;
+      this._drawProjectedArc(ctx, c.x, c.y, PITCH.cornerRadius, c.a0, c.a1, cam, 10);
 
-      const wave = Math.sin(this.time * 5 + c.x) * 2.5;
+      const base = projectPoint(c.x, c.y, 0, cam);
+      const top = projectPoint(c.x, c.y, 17, cam);
+      const wave = Math.sin(this.time * 5.2 + c.x) * 2.6;
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(c.x, c.y);
-      ctx.lineTo(c.x, c.y - 16);
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
       ctx.stroke();
 
       ctx.fillStyle = c.x < PITCH.cx ? state.clubs.home.primary : state.clubs.away.primary;
       ctx.beginPath();
-      ctx.moveTo(c.x, c.y - 16);
-      ctx.lineTo(c.x + 11 * c.fx, c.y - 13 + wave);
-      ctx.lineTo(c.x, c.y - 9);
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(top.x + 11 * c.fx, top.y + 3 + wave);
+      ctx.lineTo(top.x, top.y + 7);
       ctx.closePath();
       ctx.fill();
     }
 
     if (state.phase === 'restart' && state.restartInfo) {
+      const bp = projectPoint(state.ball.x, state.ball.y, 0, cam);
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
       ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.6;
-      const bx = Math.max(PITCH.left + 68, Math.min(PITCH.right - 68, state.ball.x));
-      const by = state.ball.y < PITCH.cy ? state.ball.y + 28 : state.ball.y - 28;
+      const bx = Math.max(90, Math.min(CANVAS_W - 90, bp.x));
+      const by = state.ball.y < PITCH.cy ? bp.y + 28 : bp.y - 28;
       ctx.beginPath();
       ctx.roundRect(bx - 52, by - 11, 104, 22, 6);
       ctx.fill();
@@ -201,63 +314,86 @@ export class StadiumRenderer {
   }
 
   _drawSkidMarks(ctx, state) {
+    const cam = state.camera;
     for (const skid of state.skidMarks) {
+      const p1 = projectPoint(skid.x1, skid.y1, 0, cam);
+      const p2 = projectPoint(skid.x2, skid.y2, 0, cam);
       ctx.strokeStyle = `rgba(14, 52, 28, ${Math.min(0.48, skid.life * 0.13)})`;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 4.8 * p1.scale;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(skid.x1, skid.y1);
-      ctx.lineTo(skid.x2, skid.y2);
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
     }
   }
 
-  _drawGoalFramesAndFrontNet(ctx) {
+  _drawGoalFramesAndFrontNet(ctx, state) {
+    const cam = state.camera;
     for (const side of ['left', 'right']) {
       const isLeft = side === 'left';
       const lineX = isLeft ? PITCH.left : PITCH.right;
       const backX = isLeft ? lineX - GOAL.depth : lineX + GOAL.depth;
-      const roofOffset = -11;
 
+      const fTopBot = projectPoint(lineX, GOAL.top, 0, cam);
+      const fTopTop = projectPoint(lineX, GOAL.top, GOAL.height, cam);
+      const fBotBot = projectPoint(lineX, GOAL.bottom, 0, cam);
+      const fBotTop = projectPoint(lineX, GOAL.bottom, GOAL.height, cam);
+      const bTopBot = projectPoint(backX, GOAL.top, 0, cam);
+      const bTopTop = projectPoint(backX, GOAL.top, GOAL.height * 0.78, cam);
+      const bBotBot = projectPoint(backX, GOAL.bottom, 0, cam);
+      const bBotTop = projectPoint(backX, GOAL.bottom, GOAL.height * 0.78, cam);
+
+      // Angled 3D side-net mesh
       ctx.strokeStyle = 'rgba(241, 245, 249, 0.30)';
       ctx.lineWidth = 1;
-      for (let i = 1; i < 8; i++) {
-        const y = GOAL.top + (i / 8) * (GOAL.bottom - GOAL.top);
+      for (let i = 1; i <= 5; i++) {
+        const f = i / 5;
+        // Top roof net
+        const y = GOAL.top + f * (GOAL.bottom - GOAL.top);
+        const rA = projectPoint(lineX, y, GOAL.height, cam);
+        const rB = projectPoint(backX, y, GOAL.height * 0.78, cam);
         ctx.beginPath();
-        ctx.moveTo(lineX, y + roofOffset * 0.65);
-        ctx.lineTo(backX, y);
+        ctx.moveTo(rA.x, rA.y);
+        ctx.lineTo(rB.x, rB.y);
         ctx.stroke();
       }
 
+      // Back stanchions
       ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(backX, GOAL.top);
-      ctx.lineTo(backX, GOAL.bottom);
-      ctx.moveTo(lineX, GOAL.top);
-      ctx.lineTo(backX, GOAL.top);
-      ctx.moveTo(lineX, GOAL.bottom);
-      ctx.lineTo(backX, GOAL.bottom);
+      ctx.moveTo(bTopBot.x, bTopBot.y);
+      ctx.lineTo(bTopTop.x, bTopTop.y);
+      ctx.lineTo(bBotTop.x, bBotTop.y);
+      ctx.lineTo(bBotBot.x, bBotBot.y);
+      ctx.moveTo(fTopTop.x, fTopTop.y);
+      ctx.lineTo(bTopTop.x, bTopTop.y);
+      ctx.moveTo(fBotTop.x, fBotTop.y);
+      ctx.lineTo(bBotTop.x, bBotTop.y);
+      ctx.moveTo(fTopBot.x, fTopBot.y);
+      ctx.lineTo(bTopBot.x, bTopBot.y);
+      ctx.moveTo(fBotBot.x, fBotBot.y);
+      ctx.lineTo(bBotBot.x, bBotBot.y);
       ctx.stroke();
 
+      // Main 3D white posts & elevated crossbar
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 4.8;
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(lineX, GOAL.top);
-      ctx.lineTo(lineX + (isLeft ? -3 : 3), GOAL.top + roofOffset);
-      ctx.lineTo(lineX + (isLeft ? -3 : 3), GOAL.bottom + roofOffset);
-      ctx.lineTo(lineX, GOAL.bottom);
+      ctx.moveTo(fTopBot.x, fTopBot.y);
+      ctx.lineTo(fTopTop.x, fTopTop.y);
+      ctx.lineTo(fBotTop.x, fBotTop.y);
+      ctx.lineTo(fBotBot.x, fBotBot.y);
       ctx.stroke();
 
-      for (const py of [GOAL.top, GOAL.bottom]) {
+      for (const basePt of [fTopBot, fBotBot]) {
         ctx.fillStyle = '#f8fafc';
         ctx.beginPath();
-        ctx.arc(lineX, py, GOAL.postRadius, 0, Math.PI * 2);
+        ctx.arc(basePt.x, basePt.y, 4.5 * basePt.scale, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
       }
     }
   }
@@ -267,6 +403,9 @@ export class StadiumRenderer {
     const active = state.players.find((p) => p.id === state.controlledId);
     if (!active) return;
 
+    const cam = state.camera;
+    const ap = projectPoint(active.x, active.y, 0, cam);
+
     const aimDx = input.aimWorldX - active.x;
     const aimDy = input.aimWorldY - active.y;
     const aimDist = Math.hypot(aimDx, aimDy);
@@ -275,7 +414,8 @@ export class StadiumRenderer {
     const angle = Math.atan2(dirY, dirX);
 
     ctx.save();
-    ctx.translate(active.x, active.y);
+    ctx.translate(ap.x, ap.y);
+    ctx.scale(ap.scale, ap.scale);
     ctx.rotate(angle);
     ctx.fillStyle = state.ownerId === active.id ? 'rgba(251, 191, 36, 0.94)' : 'rgba(248, 250, 252, 0.72)';
     ctx.beginPath();
@@ -286,7 +426,6 @@ export class StadiumRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Shot charge arc with gold sweet-spot band
     if (state.charging && state.shotCharge > 0.04) {
       const maxSpan = Math.PI * 1.45;
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
@@ -295,10 +434,9 @@ export class StadiumRenderer {
       ctx.arc(0, 0, 24, -maxSpan * 0.5, maxSpan * 0.5);
       ctx.stroke();
 
-      // Gold sweet-spot zone marker
       const gStart = -maxSpan * 0.5 + GOLD_ZONE.min * maxSpan;
       const gEnd = -maxSpan * 0.5 + GOLD_ZONE.max * maxSpan;
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
       ctx.lineWidth = 5.5;
       ctx.beginPath();
       ctx.arc(0, 0, 24, gStart, gEnd);
@@ -317,20 +455,21 @@ export class StadiumRenderer {
     if (state.ownerId === active.id && state.passTargetId) {
       const mate = state.players.find((p) => p.id === state.passTargetId);
       if (mate) {
+        const mp = projectPoint(mate.x, mate.y, 0, cam);
         ctx.save();
         ctx.setLineDash([5, 6]);
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.42)';
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.44)';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(active.x, active.y);
-        ctx.lineTo(mate.x, mate.y);
+        ctx.moveTo(ap.x, ap.y);
+        ctx.lineTo(mp.x, mp.y);
         ctx.stroke();
         ctx.setLineDash([]);
 
         ctx.strokeStyle = 'rgba(34, 211, 238, 0.90)';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(mate.x, mate.y + 4, 18 + Math.sin(this.time * 8) * 1.5, 0, Math.PI * 2);
+        ctx.ellipse(mp.x, mp.y + 4, (18 + Math.sin(this.time * 8) * 1.5) * mp.scale, 13 * mp.scale, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -343,15 +482,17 @@ export class StadiumRenderer {
     const isGK = p.role === 'GK';
     const kitPrimary = isGK ? club.gkPrimary : club.primary;
     const kitSecondary = isGK ? club.gkSecondary : club.secondary;
+    const sp = projectPoint(p.x, p.y, 0, state.camera);
 
     ctx.save();
-    ctx.translate(p.x, p.y);
+    ctx.translate(sp.x, sp.y);
+    ctx.scale(sp.scale, sp.scale);
 
     if (isControlled) {
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.94)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(0, 5, 19, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 5, 19, 12.5, 0, 0, Math.PI * 2);
       ctx.stroke();
 
       const stamRatio = Math.max(0, Math.min(1, p.stamina / 100));
@@ -362,16 +503,16 @@ export class StadiumRenderer {
       ctx.stroke();
     }
 
-    // Directional soft drop shadow
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+    // Directional stadium drop shadow
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
     ctx.beginPath();
-    ctx.ellipse(-2, 9, 13.5, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(-2, 9, 13.5, 7.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (p.diveTimer > 0) {
-      ctx.rotate(p.diveDirY * 0.85);
+      ctx.rotate(p.diveDirY * 0.9);
     } else if (p.tackleTimer > 0) {
-      ctx.rotate(Math.atan2(p.facingY, p.facingX) * 0.22);
+      ctx.rotate(Math.atan2(p.facingY, p.facingX) * 0.24);
     }
 
     const speed = Math.hypot(p.vx, p.vy);
@@ -379,14 +520,14 @@ export class StadiumRenderer {
     const perpX = -p.facingY;
     const perpY = p.facingX;
 
-    // Animated running legs / cleats
+    // Animated cleats
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.arc(perpX * 4.8 + p.facingX * stride, 6 + perpY * 3.2 + p.facingY * stride * 0.55, 3.7, 0, Math.PI * 2);
     ctx.arc(-perpX * 4.8 - p.facingX * stride, 6 - perpY * 3.2 - p.facingY * stride * 0.55, 3.7, 0, Math.PI * 2);
     ctx.fill();
 
-    // Articulated angled shoulders & torso
+    // Articulated shoulders & kit torso with collar + stripes
     const faceAngle = Math.atan2(p.facingY, p.facingX);
     ctx.save();
     ctx.rotate(faceAngle * 0.22);
@@ -398,28 +539,26 @@ export class StadiumRenderer {
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Dual kit stripe accent
     ctx.fillStyle = kitSecondary;
     ctx.fillRect(-3.6, -8.5, 2.8, 15);
     ctx.fillRect(1.2, -8.5, 2.8, 15);
 
-    // Outstretched goalkeeper arms & contrasting gloves
     if (isGK) {
-      const reach = p.diveTimer > 0 ? 18 : 13;
+      const reach = p.diveTimer > 0 ? 19 : 13;
       ctx.strokeStyle = kitPrimary;
       ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, -7);
-      ctx.lineTo(p.facingX * 7, -reach);
+      ctx.lineTo(p.facingX * 8, -reach);
       ctx.moveTo(0, 7);
-      ctx.lineTo(p.facingX * 7, reach);
+      ctx.lineTo(p.facingX * 8, reach);
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(p.facingX * 7, -reach, 3.4, 0, Math.PI * 2);
-      ctx.arc(p.facingX * 7, reach, 3.4, 0, Math.PI * 2);
+      ctx.arc(p.facingX * 8, -reach, 3.5, 0, Math.PI * 2);
+      ctx.arc(p.facingX * 8, reach, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -438,7 +577,7 @@ export class StadiumRenderer {
     ctx.arc(-p.facingX * 1.4, -11 - p.facingY * 1.2, 5.4, Math.PI * 0.85, Math.PI * 2.15);
     ctx.fill();
 
-    // Legible squad number badge
+    // Crisp jersey number
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.roundRect(-8, -1.5, 16, 11, 4);
@@ -449,7 +588,6 @@ export class StadiumRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(String(p.num), 0, 4.3);
 
-    // Yellow card icon beside booked player
     if (p.yellowCards > 0) {
       ctx.fillStyle = '#facc15';
       ctx.strokeStyle = '#0f172a';
@@ -459,7 +597,7 @@ export class StadiumRenderer {
     }
 
     if (isControlled) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.beginPath();
       ctx.roundRect(-32, -28, 64, 13, 4);
       ctx.fill();
@@ -471,44 +609,45 @@ export class StadiumRenderer {
     ctx.restore();
   }
 
-  _drawBall(ctx, ball) {
+  _drawBall(ctx, state, ball) {
+    const cam = state.camera;
     for (let i = 0; i < ball.trail.length; i++) {
       const t = ball.trail[i];
+      const pt = projectPoint(t.x, t.y, t.z, cam);
       const frac = (i + 1) / ball.trail.length;
-      const r = PHYSICS.ballRadius * (0.45 + frac * 0.45);
+      const r = PHYSICS.ballRadius * (0.45 + frac * 0.45) * pt.scale;
       ctx.fillStyle = ball.isGoldShot
         ? `rgba(251, 191, 36, ${frac * 0.42})`
         : `rgba(254, 240, 138, ${frac * 0.28})`;
       ctx.beginPath();
-      ctx.arc(t.x, t.y - t.z * 0.72, r, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Distinct ground shadow separated from lofted ball altitude
+    const ground = projectPoint(ball.x + ball.z * 0.14, ball.y + 4, 0, cam);
+    const air = projectPoint(ball.x, ball.y, ball.z, cam);
     const shadowScale = Math.max(0.40, 1 - ball.z / 135);
+
     ctx.fillStyle = `rgba(2, 6, 23, ${0.46 * shadowScale})`;
     ctx.beginPath();
-    ctx.ellipse(ball.x + ball.z * 0.14, ball.y + 5, PHYSICS.ballRadius * 1.08 * shadowScale, PHYSICS.ballRadius * 0.64 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(ground.x, ground.y, PHYSICS.ballRadius * 1.08 * shadowScale * ground.scale, PHYSICS.ballRadius * 0.62 * shadowScale * ground.scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawY = ball.y - ball.z * 0.72;
-    const r = PHYSICS.ballRadius * (1 + Math.min(0.5, ball.z * 0.005));
-
-    // Subtle elevation connector when ball is high in flight
-    if (ball.z > 14) {
+    const r = PHYSICS.ballRadius * (1 + Math.min(0.48, ball.z * 0.005)) * air.scale;
+    if (ball.z > 12) {
       ctx.save();
       ctx.setLineDash([2, 3]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(ball.x, drawY + r);
-      ctx.lineTo(ball.x + ball.z * 0.12, ball.y + 4);
+      ctx.moveTo(air.x, air.y + r);
+      ctx.lineTo(ground.x, ground.y);
       ctx.stroke();
       ctx.restore();
     }
 
     ctx.save();
-    ctx.translate(ball.x, drawY);
+    ctx.translate(air.x, air.y);
     ctx.rotate(ball.rotation);
 
     const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.15, 0, 0, r);
@@ -552,24 +691,27 @@ export class StadiumRenderer {
   }
 
   _drawParticles(ctx, state) {
+    const cam = state.camera;
     for (const pt of state.particles) {
+      const sp = projectPoint(pt.x, pt.y, pt.z, cam);
       const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = pt.color;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y - pt.z * 0.6, pt.size, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, pt.size * sp.scale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
 
   _drawSakuraPetals(ctx, state) {
+    const color = state.atmosphere === 'sunset' ? '#fde68a' : '#fbcfe8';
     for (const petal of state.petals) {
       ctx.save();
       ctx.translate(petal.x, petal.y);
       ctx.rotate(petal.angle);
-      ctx.globalAlpha = petal.alpha;
-      ctx.fillStyle = '#fbcfe8';
+      ctx.globalAlpha = state.atmosphere === 'rain' ? petal.alpha * 0.25 : petal.alpha;
+      ctx.fillStyle = color;
       ctx.beginPath();
       ctx.ellipse(0, 0, petal.size, petal.size * 0.55, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -579,9 +721,9 @@ export class StadiumRenderer {
 
   _drawMinimap(ctx, state) {
     const mw = 172;
-    const mh = 82;
-    const mx = CANVAS_W - mw - 16;
-    const my = CANVAS_H - mh - 10;
+    const mh = 80;
+    const mx = CANVAS_W - mw - 14;
+    const my = CANVAS_H - mh - 8;
 
     ctx.save();
     ctx.fillStyle = 'rgba(9, 14, 28, 0.90)';

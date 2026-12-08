@@ -23,8 +23,8 @@ export const GOAL = {
   halfW: 72,
   top: PITCH.cy - 72,
   bottom: PITCH.cy + 72,
-  depth: 40,
-  height: 46,
+  depth: 42,
+  height: 48,
   postRadius: 6,
 };
 
@@ -34,6 +34,7 @@ export const PHYSICS = {
   gravity: 560,
   bounceRestitution: 0.62,
   groundFriction: 0.986,
+  wetGroundFriction: 0.991,
   airDrag: 0.996,
   magnusFactor: 0.032,
   dribbleOffset: 18,
@@ -43,7 +44,7 @@ export const PHYSICS = {
   baseSpeed: 196,
   sprintSpeed: 268,
   lowStaminaSpeed: 162,
-  gkSpeed: 190,
+  gkSpeed: 192,
   staminaDrain: 27,
   staminaRegenMove: 14,
   staminaRegenIdle: 24,

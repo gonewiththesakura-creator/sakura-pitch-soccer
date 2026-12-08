@@ -233,3 +233,70 @@ export function buildCrestSvg(club, size = 28) {
   }
   return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">${emblem}</svg>`;
 }
+
+export const ATMOSPHERES = {
+  twilight: {
+    id: 'twilight',
+    label: 'Twilight Floodlights',
+    short: 'TWILIGHT',
+    skyTop: '#060a16',
+    skyMid: '#0f172a',
+    skyBottom: '#070b15',
+    turfA: '#1b643b',
+    turfB: '#217445',
+    apron: '#13442a',
+    lightColor: 'rgba(224, 242, 254, 0.23)',
+    rain: false,
+  },
+  rain: {
+    id: 'rain',
+    label: 'Monsoon Night Rain',
+    short: 'MONSOON RAIN',
+    skyTop: '#040812',
+    skyMid: '#0b1526',
+    skyBottom: '#060c18',
+    turfA: '#144d31',
+    turfB: '#185c3a',
+    apron: '#0e3622',
+    lightColor: 'rgba(186, 230, 253, 0.28)',
+    rain: true,
+  },
+  sunset: {
+    id: 'sunset',
+    label: 'Golden Sunset Final',
+    short: 'SUNSET FINAL',
+    skyTop: '#1e1028',
+    skyMid: '#3b1838',
+    skyBottom: '#160d20',
+    turfA: '#1f6b3c',
+    turfB: '#277d47',
+    apron: '#164d2b',
+    lightColor: 'rgba(253, 224, 155, 0.25)',
+    rain: false,
+  },
+};
+
+export const ATMOSPHERE_LIST = Object.values(ATMOSPHERES);
+
+export const CUP_ROUNDS = [
+  { id: 'qf', label: 'QUARTER-FINAL', short: 'QF' },
+  { id: 'sf', label: 'SEMI-FINAL', short: 'SF' },
+  { id: 'final', label: 'CUP FINAL', short: 'FINAL' },
+];
+
+export function createCupTournament(homeClubId, firstOpponentId, rng) {
+  const pool = Object.keys(CLUBS).filter((id) => id !== homeClubId && id !== firstOpponentId);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return {
+    mode: 'cup',
+    roundIndex: 0,
+    opponents: [firstOpponentId, pool[0], pool[1]],
+    history: [],
+    champion: false,
+    eliminated: false,
+  };
+}
+
